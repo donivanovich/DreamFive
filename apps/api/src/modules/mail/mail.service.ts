@@ -182,22 +182,25 @@ export class MailService {
     readonly language?: AppLanguage;
   }): Promise<void> {
     const isEs = params.language === 'es';
-    const subject = isEs ? 'DreamFive · Cambiar contraseña' : 'DreamFive · Change your password';
+    // No incluir nunca el token en el asunto para evitar fugas en notificaciones o historiales.
+    const subject = isEs ? 'DreamFive · Restablecer contraseña' : 'DreamFive · Reset your password';
     const text = isEs
-      ? `Hola ${params.username},\n\nHaz clic en el siguiente enlace único para cambiar tu contraseña en DreamFive:\n${params.resetUrl}\n\nCaduca a las ${params.expiresAt.toISOString()}.\n`
-      : `Hi ${params.username},\n\nUse this single-use secure link to change your DreamFive password:\n${params.resetUrl}\n\nIt expires at ${params.expiresAt.toISOString()}.\n`;
+      ? `Hola ${params.username},\n\nHas solicitado restablecer tu contraseña en DreamFive.\nAbre este enlace privado de un solo uso para elegir una contraseña nueva:\n${params.resetUrl}\n\nEste enlace caduca en 10 minutos (${params.expiresAt.toISOString()}) y solo funciona una vez.\nNunca reenvíes ni compartas este correo. Si no solicitaste este cambio, ignora este mensaje.\n`
+      : `Hi ${params.username},\n\nYou requested to reset your DreamFive password.\nOpen this private single-use link to choose a new password:\n${params.resetUrl}\n\nThis link expires in 10 minutes (${params.expiresAt.toISOString()}) and can only be used once.\nNever forward or share this email. If you did not request this change, you can safely ignore this message.\n`;
     const html = renderEmailShell({
       hasLogo: Boolean(this.logoBuffer),
-      title: isEs ? 'Cambio de contraseña seguro' : 'Secure password change',
+      title: isEs ? 'Restablece tu contraseña' : 'Reset your password',
       greeting: isEs
         ? `Hola ${escapeHtml(params.username)},`
         : `Hi ${escapeHtml(params.username)},`,
       body: isEs
-        ? 'Pulsa el botón para abrir la pantalla segura de cambio de contraseña de DreamFive. El enlace solo funciona una vez.'
-        : 'Click the button below to open the secure DreamFive password change page. This link can only be used once.',
-      ctaLabel: isEs ? 'Cambiar contraseña' : 'Change password',
+        ? 'Pulsa el botón para abrir la pantalla segura donde podrás escribir tu nueva contraseña. Este enlace es personal, de un solo uso y caduca en 10 minutos.'
+        : 'Click the button below to open the secure page where you can set your new password. This link is private, single-use, and expires in 10 minutes.',
+      ctaLabel: isEs ? 'Restablecer contraseña' : 'Reset password',
       ctaUrl: params.resetUrl,
-      footer: isEs ? 'Este enlace caduca en 30 minutos.' : 'This link expires in 30 minutes.',
+      footer: isEs
+        ? 'Caduca en 10 minutos · Uso único · No reenvíes ni compartas este correo. Si no solicitaste este cambio, ignora este mensaje.'
+        : 'Expires in 10 minutes · Single use · Never forward or share this email. If you did not request this change, ignore this message.',
     });
 
     await this.deliver({
@@ -207,45 +210,6 @@ export class MailService {
       html,
       resetToken: params.resetToken,
       resetUrl: params.resetUrl,
-    });
-  }
-
-  async sendPasswordResetCodeEmail(params: {
-    readonly to: string;
-    readonly username: string;
-    readonly code: string;
-    readonly expiresAt: Date;
-    readonly language?: AppLanguage;
-  }): Promise<void> {
-    const isEs = params.language === 'es';
-    // No incluir el código en el asunto evita exponerlo en notificaciones de pantalla bloqueada.
-    const subject = isEs
-      ? 'DreamFive · Código de recuperación de contraseña'
-      : 'DreamFive · Password recovery code';
-    const text = isEs
-      ? `Hola ${params.username},\n\nHas solicitado restablecer tu contraseña en DreamFive.\nTu código de seguridad de 6 dígitos es: ${params.code}\n\nCaduca en 10 minutos (${params.expiresAt.toISOString()}) y se invalida automáticamente tras 5 intentos fallidos.\nNunca compartas este código con nadie. Si no realizaste esta solicitud, ignora este mensaje.\n`
-      : `Hi ${params.username},\n\nYou requested to reset your DreamFive password.\nYour 6-digit security code is: ${params.code}\n\nIt expires in 10 minutes (${params.expiresAt.toISOString()}) and is automatically invalidated after 5 failed attempts.\nNever share this code with anyone. If you did not request this, you can safely ignore this email.\n`;
-    const html = renderEmailShell({
-      hasLogo: Boolean(this.logoBuffer),
-      title: isEs ? 'Recuperación de contraseña' : 'Password recovery',
-      greeting: isEs
-        ? `Hola ${escapeHtml(params.username)},`
-        : `Hi ${escapeHtml(params.username)},`,
-      body: isEs
-        ? 'Introduce este código de seguridad de 6 dígitos en la pantalla de recuperación de DreamFive para establecer una nueva contraseña. Por tu seguridad, nunca compartas este código con nadie.'
-        : 'Enter this 6-digit security code on the DreamFive password recovery page to set a new password. For your security, never share this code with anyone.',
-      code: params.code,
-      footer: isEs
-        ? 'Caduca en 10 minutos · Máximo 5 intentos · Si no solicitaste este código, ignora este correo.'
-        : 'Expires in 10 minutes · Max 5 attempts · If you did not request this code, ignore this email.',
-    });
-
-    await this.deliver({
-      to: params.to,
-      subject,
-      text,
-      html,
-      code: params.code,
     });
   }
 
@@ -289,6 +253,10 @@ export class MailService {
         subject: payload.subject,
         text: payload.text,
         html: payload.html,
+        headers: {
+          'Auto-Submitted': 'auto-generated',
+          'X-Auto-Response-Suppress': 'All',
+        },
         ...(this.logoBuffer
           ? {
               attachments: [
@@ -343,7 +311,7 @@ function renderEmailShell(params: {
     : '';
   const ctaBlock =
     params.ctaUrl && params.ctaLabel
-      ? `<div style="margin:24px 0;text-align:center;"><a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:12px 24px;background:#f97316;color:#ffffff;text-decoration:none;font-weight:700;border-radius:10px;font-size:15px;">${escapeHtml(params.ctaLabel)}</a></div>`
+      ? `<div style="margin:24px 0;text-align:center;"><a href="${escapeHtml(params.ctaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;background:#f97316;color:#ffffff;text-decoration:none;font-weight:700;border-radius:10px;font-size:15px;">${escapeHtml(params.ctaLabel)}</a></div>`
       : '';
 
   return [

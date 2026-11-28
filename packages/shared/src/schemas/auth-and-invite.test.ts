@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  confirmForgotPasswordSchema,
+  confirmPasswordResetSchema,
   inviteByTagSchema,
   requestForgotPasswordSchema,
+  validatePasswordResetSchema,
 } from './index.js';
 
 describe('inviteByTagSchema', () => {
@@ -22,36 +23,31 @@ describe('inviteByTagSchema', () => {
   });
 });
 
-describe('forgot password schemas', () => {
-  it('normalizes email and validates 6-digit recovery code + password length', () => {
+describe('password reset schemas', () => {
+  it('normalizes email and validates 256-bit reset token + password length', () => {
     expect(requestForgotPasswordSchema.parse({ email: '  User@Example.COM ' })).toEqual({
       email: 'user@example.com',
     });
 
+    const sampleToken = 'a'.repeat(64);
+    expect(validatePasswordResetSchema.parse({ token: `  ${sampleToken}  ` })).toEqual({
+      token: sampleToken,
+    });
+
     expect(
-      confirmForgotPasswordSchema.parse({
-        email: 'User@Example.COM',
-        code: '048291',
+      confirmPasswordResetSchema.parse({
+        token: sampleToken,
         newPassword: 'StrongPassword!2026',
       }),
     ).toEqual({
-      email: 'user@example.com',
-      code: '048291',
+      token: sampleToken,
       newPassword: 'StrongPassword!2026',
     });
 
+    expect(() => validatePasswordResetSchema.parse({ token: 'short-token' })).toThrow();
     expect(() =>
-      confirmForgotPasswordSchema.parse({
-        email: 'user@example.com',
-        code: '12345',
-        newPassword: 'StrongPassword!2026',
-      }),
-    ).toThrow();
-
-    expect(() =>
-      confirmForgotPasswordSchema.parse({
-        email: 'user@example.com',
-        code: '123456',
+      confirmPasswordResetSchema.parse({
+        token: sampleToken,
         newPassword: 'short',
       }),
     ).toThrow();

@@ -18,7 +18,6 @@ import type { ScoringWeightsConfig } from '../constants/index.js';
 import type {
   advanceGameClockSchema,
   confirmEmailChangeSchema,
-  confirmForgotPasswordSchema,
   confirmPasswordResetSchema,
   createLeagueSchema,
   createTransferOfferSchema,
@@ -34,6 +33,7 @@ import type {
   updateLineupSchema,
   updatePreferencesSchema,
   updateProfileSchema,
+  validatePasswordResetSchema,
   verifyEmailSchema,
 } from '../schemas/index.js';
 
@@ -46,9 +46,9 @@ export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 export type RequestEmailChangeInput = z.infer<typeof requestEmailChangeSchema>;
 export type ConfirmEmailChangeInput = z.infer<typeof confirmEmailChangeSchema>;
+export type ValidatePasswordResetInput = z.infer<typeof validatePasswordResetSchema>;
 export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;
 export type RequestForgotPasswordInput = z.infer<typeof requestForgotPasswordSchema>;
-export type ConfirmForgotPasswordInput = z.infer<typeof confirmForgotPasswordSchema>;
 export type CreateLeagueInput = z.infer<typeof createLeagueSchema>;
 export type InviteByTagInput = z.infer<typeof inviteByTagSchema>;
 export type RespondInvitationInput = z.infer<typeof respondInvitationSchema>;

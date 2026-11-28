@@ -148,28 +148,20 @@ export const TRANSLATIONS = {
     forgotPassword: {
       pageTitle: 'Recover your password',
       pageDesc:
-        'Enter your account email to receive a 6-digit security code via SMTP and set a new password.',
+        'Enter your account email and we will send you a private single-use button to set a new password.',
       emailLabel: 'Account email',
       emailPlaceholder: 'you@example.com',
-      sendCodeBtn: 'Send 6-digit code',
-      sendingCodeBtn: 'Sending code...',
+      sendLinkBtn: 'Send recovery email',
+      sendingLinkBtn: 'Sending email...',
       resendInBtn: 'Resend in {seconds}s',
-      codeSentToast:
-        'If an active account matches that email, a 6-digit security code has been sent.',
-      codeSentBanner:
-        'Code requested. Check your inbox (and spam folder) and enter the 6 digits below.',
-      codeLabel: '6-digit security code',
-      newPasswordLabel: 'New password',
-      confirmPasswordLabel: 'Confirm new password',
-      mismatchError: 'Passwords do not match.',
-      submitBtn: 'Verify code & reset password',
-      submittingBtn: 'Resetting password...',
-      successTitle: 'Password reset cleanly',
-      successDesc:
-        'Your password has been updated and all active sessions have been signed out for security.',
+      linkSentToast:
+        'If an active account matches that email, a private recovery link valid for 10 minutes has been sent.',
+      linkSentTitle: 'Check your inbox',
+      linkSentBanner:
+        'Open the email from DreamFive (check spam too) and click the button within 10 minutes to set your new password.',
       backToLoginBtn: 'Back to sign in',
       securityNote:
-        'Security notice: codes expire after 10 minutes, are invalidated after 5 failed attempts, and must never be shared with anyone.',
+        'Security: the email contains a single-use 256-bit token that expires in 10 minutes and signs out all active sessions once used. Never forward it.',
     },
     changePassword: {
       pageTitle: 'Reset Password',
@@ -177,12 +169,13 @@ export const TRANSLATIONS = {
       validatingDesc: 'Verifying your one-time password reset token.',
       blockedMissingTitle: 'Direct access unavailable',
       blockedMissingDesc:
-        'This page can only be opened from the password change email sent from your DreamFive profile.',
+        'This page can only be opened from the reset button in the email sent by DreamFive.',
       blockedInvalidTitle: 'Invalid or expired link',
       blockedInvalidDesc:
-        'This password reset link is invalid, expired, or has already been used. Request a new one from your profile.',
+        'This password reset link is invalid, expired (10 min), or has already been used. Request a new one.',
       goProfile: 'Go to Profile',
       goLogin: 'Go to Sign in',
+      requestNewLink: 'Request new link',
       accountLabel: 'Account',
       newPasswordLabel: 'New password',
       confirmPasswordLabel: 'Confirm new password',
@@ -190,7 +183,8 @@ export const TRANSLATIONS = {
       submitBtn: 'Save new password',
       submittingBtn: 'Updating...',
       successTitle: 'Password updated',
-      successDesc: 'Your DreamFive password has been changed cleanly. You can now sign in.',
+      successDesc:
+        'Your DreamFive password has been updated and all active sessions have been signed out for security. You can now sign in.',
     },
     profile: {
       title: 'Manager Profile',
@@ -894,41 +888,34 @@ export const TRANSLATIONS = {
     forgotPassword: {
       pageTitle: 'Recuperar contraseña',
       pageDesc:
-        'Introduce tu correo electrónico para recibir un código de seguridad de 6 dígitos por SMTP y establecer una nueva contraseña.',
+        'Introduce tu correo electrónico y te enviaremos un correo con un botón privado de un solo uso para elegir una nueva contraseña.',
       emailLabel: 'Correo electrónico de la cuenta',
       emailPlaceholder: 'tu.correo@ejemplo.com',
-      sendCodeBtn: 'Enviar código de 6 dígitos',
-      sendingCodeBtn: 'Enviando código...',
+      sendLinkBtn: 'Enviar correo de recuperación',
+      sendingLinkBtn: 'Enviando correo...',
       resendInBtn: 'Reenviar en {seconds}s',
-      codeSentToast:
-        'Si existe una cuenta verificada con ese correo, te hemos enviado un código de 6 dígitos.',
-      codeSentBanner:
-        'Código solicitado. Revisa tu bandeja de entrada (o spam) e introduce los 6 dígitos abajo.',
-      codeLabel: 'Código de seguridad (6 dígitos)',
-      newPasswordLabel: 'Nueva contraseña',
-      confirmPasswordLabel: 'Confirmar nueva contraseña',
-      mismatchError: 'Las contraseñas no coinciden.',
-      submitBtn: 'Verificar código y cambiar contraseña',
-      submittingBtn: 'Actualizando contraseña...',
-      successTitle: 'Contraseña restablecida',
-      successDesc:
-        'Tu contraseña se ha actualizado correctamente y por seguridad se han cerrado todas tus sesiones activas.',
+      linkSentToast:
+        'Si existe una cuenta verificada con ese correo, te hemos enviado un enlace privado válido durante 10 minutos.',
+      linkSentTitle: 'Revisa tu bandeja de entrada',
+      linkSentBanner:
+        'Abre el correo de DreamFive (revisa también spam) y pulsa el botón antes de 10 minutos para escribir tu nueva contraseña.',
       backToLoginBtn: 'Volver a iniciar sesión',
       securityNote:
-        'Seguridad: el código caduca en 10 minutos, se invalida tras 5 intentos fallidos y nunca debes compartirlo con nadie.',
+        'Seguridad: el correo incluye un token único de 256 bits que caduca en 10 minutos, solo sirve una vez y cierra todas tus sesiones activas al cambiar la contraseña. Nunca lo reenvíes.',
     },
     changePassword: {
-      pageTitle: 'Cambiar contraseña',
+      pageTitle: 'Nueva contraseña',
       validatingTitle: 'Validando enlace de seguridad...',
-      validatingDesc: 'Comprobando tu token de un solo uso para cambiar la contraseña.',
+      validatingDesc: 'Comprobando tu token privado de un solo uso para cambiar la contraseña.',
       blockedMissingTitle: 'Acceso directo bloqueado',
       blockedMissingDesc:
-        'Solo puedes acceder a esta página desde el botón del correo enviado desde tu perfil de DreamFive.',
+        'Solo puedes acceder a esta página desde el botón del correo enviado por DreamFive.',
       blockedInvalidTitle: 'Enlace no válido o caducado',
       blockedInvalidDesc:
-        'Este enlace ya se ha utilizado, ha caducado o no es válido. Solicita uno nuevo desde tu perfil.',
+        'Este enlace ya se ha utilizado, ha caducado (10 min) o no es válido. Solicita uno nuevo.',
       goProfile: 'Ir al perfil',
       goLogin: 'Ir al inicio de sesión',
+      requestNewLink: 'Solicitar nuevo enlace',
       accountLabel: 'Cuenta',
       newPasswordLabel: 'Nueva contraseña',
       confirmPasswordLabel: 'Confirmar nueva contraseña',
@@ -936,7 +923,8 @@ export const TRANSLATIONS = {
       submitBtn: 'Guardar nueva contraseña',
       submittingBtn: 'Actualizando...',
       successTitle: 'Contraseña actualizada',
-      successDesc: 'Tu contraseña de DreamFive se ha cambiado correctamente.',
+      successDesc:
+        'Tu contraseña de DreamFive se ha actualizado y por seguridad se han cerrado todas tus sesiones activas. Ya puedes iniciar sesión.',
     },
     profile: {
       title: 'Perfil de mánager',

@@ -317,32 +317,45 @@ export class UsersService {
     );
     const now = new Date();
 
-    await this.prisma.client.$transaction(async (tx) => {
+    const createdTokenId = await this.prisma.client.$transaction(async (tx) => {
       await tx.passwordResetToken.updateMany({
         where: { userId, consumedAt: null },
         data: { consumedAt: now },
       });
-      await tx.passwordResetToken.create({
+      const created = await tx.passwordResetToken.create({
         data: {
           userId,
           tokenHash: sha256Hex(rawToken),
           expiresAt,
         },
+        select: { id: true },
       });
+      return created.id;
     });
 
     const baseWebUrl = this.env.WEB_PUBLIC_URL.replace(/\/$/, '');
-    const resetUrl = `${baseWebUrl}/change-password?token=${encodeURIComponent(rawToken)}`;
+    // El token viaja en el fragmento (#token=) para que nunca aparezca en logs HTTP ni cabeceras Referer.
+    const resetUrl = `${baseWebUrl}/change-password#token=${encodeURIComponent(rawToken)}`;
     const prefs = parseUserPreferences(existing.profile.preferencesJson);
 
-    await this.mail.sendPasswordResetEmail({
-      to: existing.email,
-      username: existing.profile.username,
-      resetToken: rawToken,
-      resetUrl,
-      expiresAt,
-      language: prefs.language,
-    });
+    try {
+      await this.mail.sendPasswordResetEmail({
+        to: existing.email,
+        username: existing.profile.username,
+        resetToken: rawToken,
+        resetUrl,
+        expiresAt,
+        language: prefs.language,
+      });
+    } catch (error) {
+      await this.prisma.client.passwordResetToken
+        .update({
+          where: { id: createdTokenId },
+          data: { consumedAt: new Date() },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
 
     return {
       sent: true,

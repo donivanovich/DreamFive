@@ -1248,13 +1248,24 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     expect(unknownResetReq.statusCode).toBe(200);
     expect(mail.getTestOutbox().length).toBe(outboxCountBefore);
 
-    // 5) Solicitud real de código de 6 dígitos por SMTP (sin exponer código en el asunto)
+    // 5) Solicitud real de enlace seguro con token de 256 bits (caduca en 10 min, en fragmento #token=)
+    const reqBeforeMs = Date.now();
     const resetReq = await server.inject({
       method: 'POST',
       url: '/auth/forgot-password/request',
       payload: { email: owner.user.email },
     });
     expect(resetReq.statusCode).toBe(200);
+    expect(resetReq.headers['cache-control']).toBe('no-store');
+    expect(resetReq.headers['referrer-policy']).toBe('no-referrer');
+    const resetReqJson = resetReq.json<{
+      readonly sent: boolean;
+      readonly expiresAt: string;
+      readonly cooldownSeconds: number;
+    }>();
+    const ttlMs = Date.parse(resetReqJson.expiresAt) - reqBeforeMs;
+    expect(ttlMs).toBeGreaterThanOrEqual(9 * 60_000);
+    expect(ttlMs).toBeLessThanOrEqual(11 * 60_000);
 
     // Cooldown anti-spam de reenvío inmediato -> 429
     const immediateResend = await server.inject({
@@ -1266,20 +1277,49 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
 
     const resetEmail = [...mail.getTestOutbox()]
       .reverse()
-      .find((m) => m.to === owner.user.email && m.code);
-    if (!resetEmail?.code) {
-      throw new Error('No se capturó el correo de recuperación de contraseña.');
+      .find((m) => m.to === owner.user.email && m.resetToken);
+    if (!resetEmail?.resetToken || !resetEmail.resetUrl) {
+      throw new Error('No se capturó el correo de recuperación con enlace de token.');
     }
-    expect(resetEmail.code).toMatch(/^\d{6}$/);
-    expect(resetEmail.subject).not.toContain(resetEmail.code);
+    expect(resetEmail.resetToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(resetEmail.resetUrl).toContain(`/change-password#token=${resetEmail.resetToken}`);
+    expect(resetEmail.subject).not.toContain(resetEmail.resetToken);
+
+    // Validación vía POST (sin exponer el token en query strings HTTP) + cabeceras anti-fuga
+    const validatePost = await server.inject({
+      method: 'POST',
+      url: '/auth/password-reset/validate',
+      payload: { token: resetEmail.resetToken },
+    });
+    expect(validatePost.statusCode).toBe(200);
+    expect(validatePost.headers['cache-control']).toBe('no-store');
+    expect(validatePost.headers['referrer-policy']).toBe('no-referrer');
+    expect(validatePost.json<{ readonly valid: boolean; readonly email?: string }>()).toMatchObject(
+      {
+        valid: true,
+        email: owner.user.email,
+      },
+    );
+
+    // Un token aleatorio inventado nunca pasa validación ni confirmación
+    const forgedToken = 'f'.repeat(64);
+    const validateForged = await server.inject({
+      method: 'POST',
+      url: '/auth/password-reset/validate',
+      payload: { token: forgedToken },
+    });
+    expect(validateForged.statusCode).toBe(200);
+    expect(validateForged.json<{ readonly valid: boolean; readonly reason?: string }>()).toEqual({
+      valid: false,
+      reason: 'INVALID',
+    });
 
     // Rechazar reutilización de la contraseña actual
     const samePassConfirm = await server.inject({
       method: 'POST',
-      url: '/auth/forgot-password/confirm',
+      url: '/auth/password-reset/confirm',
       payload: {
-        email: owner.user.email,
-        code: resetEmail.code,
+        token: resetEmail.resetToken,
         newPassword: 'OldPassword!2026',
       },
     });
@@ -1288,26 +1328,37 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     // Confirmar recuperación con nueva contraseña válida
     const confirmReset = await server.inject({
       method: 'POST',
-      url: '/auth/forgot-password/confirm',
+      url: '/auth/password-reset/confirm',
       payload: {
-        email: owner.user.email,
-        code: resetEmail.code,
+        token: resetEmail.resetToken,
         newPassword: 'NewSecurePassword!2026',
       },
     });
     expect(confirmReset.statusCode).toBe(200);
+    expect(confirmReset.headers['cache-control']).toBe('no-store');
+    expect(confirmReset.headers['referrer-policy']).toBe('no-referrer');
 
-    // Reutilizar el código ya consumido debe fallar
+    // Reutilizar el enlace ya consumido debe fallar (uso único)
     const replayReset = await server.inject({
       method: 'POST',
-      url: '/auth/forgot-password/confirm',
+      url: '/auth/password-reset/confirm',
       payload: {
-        email: owner.user.email,
-        code: resetEmail.code,
+        token: resetEmail.resetToken,
         newPassword: 'AnotherPassword!2026',
       },
     });
     expect(replayReset.statusCode).toBe(400);
+
+    const validateUsedPost = await server.inject({
+      method: 'POST',
+      url: '/auth/password-reset/validate',
+      payload: { token: resetEmail.resetToken },
+    });
+    expect(validateUsedPost.statusCode).toBe(200);
+    expect(validateUsedPost.json<{ readonly valid: boolean; readonly reason?: string }>()).toEqual({
+      valid: false,
+      reason: 'USED',
+    });
 
     // La sesión antigua queda revocada inmediatamente por seguridad
     const oldSessionMe = await server.inject({
@@ -1325,7 +1376,7 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     });
     expect(newLogin.statusCode).toBe(200);
 
-    // 6) Protección anti-robo/fuerza bruta sobre el código OTP (5 intentos fallidos invalidan código y bloquean)
+    // 6) Expiración estricta de 10 minutos: un token caducado se rechaza tanto en validate como en confirm
     const targetResetReq = await server.inject({
       method: 'POST',
       url: '/auth/forgot-password/request',
@@ -1334,46 +1385,35 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     expect(targetResetReq.statusCode).toBe(200);
     const targetResetEmail = [...mail.getTestOutbox()]
       .reverse()
-      .find((m) => m.to === target.user.email && m.code);
-    if (!targetResetEmail?.code) {
+      .find((m) => m.to === target.user.email && m.resetToken);
+    if (!targetResetEmail?.resetToken || !prisma) {
       throw new Error('No se capturó el correo de recuperación para el usuario objetivo.');
     }
-    const wrongOtp = targetResetEmail.code === '000000' ? '111111' : '000000';
 
-    for (let i = 0; i < 4; i += 1) {
-      const badOtpRes = await server.inject({
-        method: 'POST',
-        url: '/auth/forgot-password/confirm',
-        payload: {
-          email: target.user.email,
-          code: wrongOtp,
-          newPassword: 'BrandNewPass!2026',
-        },
-      });
-      expect(badOtpRes.statusCode).toBe(400);
-    }
+    await prisma.client.passwordResetToken.updateMany({
+      where: { userId: target.user.id, consumedAt: null },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
 
-    const fifthBadOtpRes = await server.inject({
+    const expiredValidate = await server.inject({
       method: 'POST',
-      url: '/auth/forgot-password/confirm',
+      url: '/auth/password-reset/validate',
+      payload: { token: targetResetEmail.resetToken },
+    });
+    expect(expiredValidate.statusCode).toBe(200);
+    expect(expiredValidate.json<{ readonly valid: boolean; readonly reason?: string }>()).toEqual({
+      valid: false,
+      reason: 'EXPIRED',
+    });
+
+    const expiredConfirm = await server.inject({
+      method: 'POST',
+      url: '/auth/password-reset/confirm',
       payload: {
-        email: target.user.email,
-        code: wrongOtp,
+        token: targetResetEmail.resetToken,
         newPassword: 'BrandNewPass!2026',
       },
     });
-    expect(fifthBadOtpRes.statusCode).toBe(429);
-
-    // Incluso el código real queda bloqueado/invalidado tras los 5 fallos
-    const validAfterBurnRes = await server.inject({
-      method: 'POST',
-      url: '/auth/forgot-password/confirm',
-      payload: {
-        email: target.user.email,
-        code: targetResetEmail.code,
-        newPassword: 'BrandNewPass!2026',
-      },
-    });
-    expect(validAfterBurnRes.statusCode).toBe(429);
+    expect(expiredConfirm.statusCode).toBe(400);
   }, 60_000);
 });

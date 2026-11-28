@@ -17,7 +17,6 @@ import {
   type AppLanguage,
   type AuthResponseDto,
   type AuthUserDto,
-  type ConfirmForgotPasswordInput,
   type ConfirmPasswordResetInput,
   type ForgotPasswordRequestResponseDto,
   type LoginInput,
@@ -502,7 +501,6 @@ export class AuthService {
     return {
       cooldown: `${prefix}:cooldown:${emailHash}`,
       hourly: `${prefix}:hourly:${emailHash}`,
-      lock: `${prefix}:lock:${emailHash}`,
     };
   }
 
@@ -517,19 +515,10 @@ export class AuthService {
     // Controles anti-abuso por correo (se aplican antes de buscar en BD para evitar enumeración de usuarios)
     let redisCooldownSet = false;
     try {
-      const lockTtl = await this.redis.ttl(keys.lock);
-      if (lockTtl > 0) {
-        const remainingMinutes = Math.max(1, Math.ceil(lockTtl / 60));
-        throw new HttpException(
-          `PASSWORD_RESET_LOCKED: Recuperación bloqueada temporalmente por seguridad (${String(remainingMinutes)} min) tras demasiados intentos fallidos.`,
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-
       const cooldownTtl = await this.redis.ttl(keys.cooldown);
       if (cooldownTtl > 0) {
         throw new HttpException(
-          `Espera ${String(cooldownTtl)} segundos antes de solicitar un nuevo código de recuperación.`,
+          `Espera ${String(cooldownTtl)} segundos antes de solicitar un nuevo enlace de recuperación.`,
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
@@ -555,7 +544,7 @@ export class AuthService {
     }
 
     const expiresAt = new Date(
-      Date.now() + PROVISIONAL_GAME_CONFIG.auth.passwordResetCodeTtlMinutes * 60_000,
+      Date.now() + PROVISIONAL_GAME_CONFIG.auth.passwordResetTtlMinutes * 60_000,
     );
 
     const user = await this.prisma.client.user.findUnique({
@@ -564,19 +553,18 @@ export class AuthService {
     });
 
     if (user?.profile && user.emailVerifiedAt) {
-      const code = generateSixDigitCode();
+      // Token criptográfico de 256 bits (64 hex): imposible de adivinar o enumerar.
+      const rawToken = randomBytes(32).toString('hex');
       const now = new Date();
-      const createdCodeId = await this.prisma.client.$transaction(async (tx) => {
-        await tx.emailVerificationCode.updateMany({
-          where: { userId: user.id, purpose: 'PASSWORD_RESET', consumedAt: null },
+      const createdTokenId = await this.prisma.client.$transaction(async (tx) => {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: user.id, consumedAt: null },
           data: { consumedAt: now },
         });
-        const created = await tx.emailVerificationCode.create({
+        const created = await tx.passwordResetToken.create({
           data: {
             userId: user.id,
-            targetEmail: normalizedEmail,
-            purpose: 'PASSWORD_RESET',
-            codeHash: hashOtpCode(code),
+            tokenHash: sha256Hex(rawToken),
             expiresAt,
           },
           select: { id: true },
@@ -584,19 +572,24 @@ export class AuthService {
         return created.id;
       });
 
+      const baseWebUrl = this.env.WEB_PUBLIC_URL.replace(/\/$/, '');
+      // El token se coloca en el fragmento (#token=) para que nunca viaje en URLs HTTP hacia proxies/logs.
+      const resetUrl = `${baseWebUrl}/change-password#token=${encodeURIComponent(rawToken)}`;
       const prefs = parseUserPreferences(user.profile.preferencesJson);
+
       try {
-        await this.mail.sendPasswordResetCodeEmail({
+        await this.mail.sendPasswordResetEmail({
           to: normalizedEmail,
           username: user.profile.username,
-          code,
+          resetToken: rawToken,
+          resetUrl,
           expiresAt,
           language: prefs.language,
         });
       } catch (error) {
-        await this.prisma.client.emailVerificationCode
+        await this.prisma.client.passwordResetToken
           .update({
-            where: { id: createdCodeId },
+            where: { id: createdTokenId },
             data: { consumedAt: new Date() },
           })
           .catch(() => undefined);
@@ -612,138 +605,6 @@ export class AuthService {
       sent: true,
       expiresAt: expiresAt.toISOString(),
       cooldownSeconds,
-    };
-  }
-
-  async confirmForgotPassword(
-    input: ConfirmForgotPasswordInput,
-  ): Promise<{ readonly message: string }> {
-    const normalizedEmail = input.email.trim().toLowerCase();
-    const candidateCode = input.code.trim();
-    const keys = this.getPasswordResetRedisKeys(normalizedEmail);
-    const invalidCodeMsg = 'El código de 6 dígitos es incorrecto o ha caducado.';
-
-    try {
-      const lockTtl = await this.redis.ttl(keys.lock);
-      if (lockTtl > 0) {
-        const remainingMinutes = Math.max(1, Math.ceil(lockTtl / 60));
-        throw new HttpException(
-          `PASSWORD_RESET_LOCKED: Demasiados intentos fallidos. Recuperación bloqueada temporalmente (${String(remainingMinutes)} min).`,
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-    } catch (error: unknown) {
-      if (error instanceof HttpException) {
-        throw error;
-      }
-    }
-
-    const user = await this.prisma.client.user.findUnique({
-      where: { email: normalizedEmail },
-      include: { profile: true },
-    });
-
-    if (!user?.profile || !user.emailVerifiedAt) {
-      throw new BadRequestException(invalidCodeMsg);
-    }
-
-    const latestCode = await this.prisma.client.emailVerificationCode.findFirst({
-      where: {
-        userId: user.id,
-        purpose: 'PASSWORD_RESET',
-        targetEmail: normalizedEmail,
-        consumedAt: null,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const now = new Date();
-    if (!latestCode) {
-      throw new BadRequestException(invalidCodeMsg);
-    }
-
-    if (latestCode.expiresAt.getTime() <= now.getTime()) {
-      await this.prisma.client.emailVerificationCode.update({
-        where: { id: latestCode.id },
-        data: { consumedAt: now },
-      });
-      throw new BadRequestException(invalidCodeMsg);
-    }
-
-    if (!verifyOtpCode(candidateCode, latestCode.codeHash)) {
-      const updated = await this.prisma.client.emailVerificationCode.update({
-        where: { id: latestCode.id },
-        data: { failedAttempts: { increment: 1 } },
-        select: { failedAttempts: true },
-      });
-
-      if (updated.failedAttempts >= PROVISIONAL_GAME_CONFIG.auth.otpMaxFailedAttempts) {
-        await this.prisma.client.emailVerificationCode.update({
-          where: { id: latestCode.id },
-          data: { consumedAt: new Date() },
-        });
-        await this.redis
-          .set(keys.lock, '1', 'EX', PROVISIONAL_GAME_CONFIG.auth.otpLockoutMinutes * 60)
-          .catch(() => undefined);
-
-        throw new HttpException(
-          `PASSWORD_RESET_LOCKED: Has superado el máximo de intentos permitidos. El código ha sido invalidado por seguridad y la recuperación queda bloqueada durante ${String(PROVISIONAL_GAME_CONFIG.auth.otpLockoutMinutes)} minutos.`,
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-
-      throw new BadRequestException(invalidCodeMsg);
-    }
-
-    const isSamePassword = await verifyPassword(input.newPassword, user.passwordHash);
-    if (isSamePassword) {
-      throw new BadRequestException('La nueva contraseña debe ser diferente a la actual.');
-    }
-
-    const newHash = await hashPassword(input.newPassword);
-    const consumedAt = new Date();
-
-    await this.prisma.client.$transaction(async (tx) => {
-      // Consumo atómico para bloquear condiciones de carrera / reutilización del código
-      const consumed = await tx.emailVerificationCode.updateMany({
-        where: { id: latestCode.id, consumedAt: null },
-        data: { consumedAt },
-      });
-      if (consumed.count !== 1) {
-        throw new BadRequestException(invalidCodeMsg);
-      }
-
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash: newHash,
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      });
-
-      await tx.emailVerificationCode.updateMany({
-        where: { userId: user.id, purpose: 'PASSWORD_RESET', consumedAt: null },
-        data: { consumedAt },
-      });
-
-      await tx.passwordResetToken.updateMany({
-        where: { userId: user.id, consumedAt: null },
-        data: { consumedAt },
-      });
-
-      // Revocar todas las sesiones activas al restablecer la contraseña
-      await tx.userSession.updateMany({
-        where: { userId: user.id, revokedAt: null },
-        data: { revokedAt: consumedAt },
-      });
-    });
-
-    await this.redis.del(keys.lock, keys.cooldown).catch(() => undefined);
-
-    return {
-      message:
-        'Contraseña restablecida correctamente. Por seguridad, se han cerrado todas tus sesiones activas.',
     };
   }
 
@@ -782,6 +643,7 @@ export class AuthService {
     const token = input.token.trim();
     const record = await this.prisma.client.passwordResetToken.findUnique({
       where: { tokenHash: sha256Hex(token) },
+      include: { user: { select: { email: true, passwordHash: true } } },
     });
 
     const invalidTokenMsg =
@@ -793,10 +655,16 @@ export class AuthService {
       throw new BadRequestException(invalidTokenMsg);
     }
 
+    const isSamePassword = await verifyPassword(input.newPassword, record.user.passwordHash);
+    if (isSamePassword) {
+      throw new BadRequestException('La nueva contraseña debe ser diferente a la actual.');
+    }
+
     const userId = record.userId;
     const newHash = await hashPassword(input.newPassword);
     const now = new Date();
     await this.prisma.client.$transaction(async (tx) => {
+      // Consumo atómico para bloquear condiciones de carrera / reutilización del enlace.
       const consumed = await tx.passwordResetToken.updateMany({
         where: { id: record.id, consumedAt: null },
         data: { consumedAt: now },
@@ -821,13 +689,20 @@ export class AuthService {
         where: { userId, purpose: 'PASSWORD_RESET', consumedAt: null },
         data: { consumedAt: now },
       });
+      // Revocar todas las sesiones activas al cambiar la contraseña.
       await tx.userSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
     });
 
-    return { message: 'Contraseña actualizada correctamente.' };
+    const keys = this.getPasswordResetRedisKeys(record.user.email.trim().toLowerCase());
+    await this.redis.del(keys.cooldown).catch(() => undefined);
+
+    return {
+      message:
+        'Contraseña actualizada correctamente. Por seguridad, se han cerrado todas tus sesiones activas.',
+    };
   }
 
   async resolveSessionUser(rawToken: string): Promise<AuthUserDto | null> {

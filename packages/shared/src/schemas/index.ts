@@ -53,6 +53,10 @@ export const confirmEmailChangeSchema = z.object({
   code: emailVerificationCodeSchema,
 });
 
+export const validatePasswordResetSchema = z.object({
+  token: z.string().trim().min(20).max(256),
+});
+
 export const confirmPasswordResetSchema = z.object({
   token: z.string().trim().min(20).max(256),
   newPassword: z.string().min(8).max(128),
@@ -60,12 +64,6 @@ export const confirmPasswordResetSchema = z.object({
 
 export const requestForgotPasswordSchema = z.object({
   email: normalizedEmailSchema,
-});
-
-export const confirmForgotPasswordSchema = z.object({
-  email: normalizedEmailSchema,
-  code: emailVerificationCodeSchema,
-  newPassword: z.string().min(8).max(128),
 });
 
 export const loginSchema = z.object({

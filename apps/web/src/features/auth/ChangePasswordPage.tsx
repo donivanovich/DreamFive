@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { CheckCircle2, KeyRound, LockKeyhole, ShieldAlert } from 'lucide-react';
-import { type SyntheticEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -11,32 +11,64 @@ import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { authApi } from '@/services/dreamfive-api';
 
+const subscribeNoop = () => () => undefined;
+
+function extractResetTokenFromBrowserUrl(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+  const rawHash = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashToken = (new URLSearchParams(rawHash).get('token') ?? '').trim();
+  if (hashToken.length > 0) {
+    return hashToken;
+  }
+  return (new URLSearchParams(window.location.search).get('token') ?? '').trim();
+}
+
 export function ChangePasswordPage() {
-  const location = useLocation();
-  const { user } = useDreamFiveState();
+  const navigate = useNavigate();
+  const { user, refreshSession } = useDreamFiveState();
   const { showToast } = useToast();
   const { t } = useI18n();
 
-  const token = useMemo(
-    () => (new URLSearchParams(location.searchStr).get('token') ?? '').trim(),
-    [location.searchStr],
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
   );
-
+  const [token, setToken] = useState<string>(extractResetTokenFromBrowserUrl);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [completedEmail, setCompletedEmail] = useState('');
   const notifiedBlockedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      token.length > 0 &&
+      (window.location.hash.includes('token=') || window.location.search.includes('token='))
+    ) {
+      // Limpiamos inmediatamente el token de la barra de direcciones e historial del navegador.
+      window.history.replaceState(null, '', '/change-password');
+    }
+  }, [token]);
 
   const validationQuery = useQuery({
     queryKey: ['auth', 'password-reset', 'validate', token],
     queryFn: () => authApi.validatePasswordReset(token),
-    enabled: token.length > 0,
+    enabled: isClient && token.length > 0 && !completed,
     retry: false,
     staleTime: 0,
+    gcTime: 0,
   });
 
   useEffect(() => {
+    if (!isClient || completed) {
+      return;
+    }
     if (token.length === 0) {
       if (notifiedBlockedRef.current !== 'missing') {
         notifiedBlockedRef.current = 'missing';
@@ -59,6 +91,8 @@ export function ChangePasswordPage() {
       }
     }
   }, [
+    completed,
+    isClient,
     showToast,
     t.changePassword.blockedInvalidDesc,
     t.changePassword.blockedInvalidTitle,
@@ -70,32 +104,7 @@ export function ChangePasswordPage() {
     validationQuery.isLoading,
   ]);
 
-  if (token.length === 0) {
-    return (
-      <div className="mx-auto max-w-lg">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-[var(--tone-danger)]" />
-              {t.changePassword.blockedMissingTitle}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">{t.changePassword.blockedMissingDesc}</p>
-            <div className="flex flex-wrap gap-2">
-              <Link to={user ? '/profile' : '/auth'}>
-                <Button variant="primary" size="sm">
-                  {user ? t.changePassword.goProfile : t.changePassword.goLogin}
-                </Button>
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  if (validationQuery.isLoading) {
+  if (!isClient || (token.length > 0 && !completed && validationQuery.isLoading)) {
     return (
       <div className="mx-auto max-w-lg">
         <Card>
@@ -125,11 +134,49 @@ export function ChangePasswordPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">{t.changePassword.successDesc}</p>
-            <Link to={user ? '/profile' : '/auth'}>
-              <Button variant="primary" size="sm">
-                {user ? t.changePassword.goProfile : t.changePassword.goLogin}
-              </Button>
-            </Link>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                void navigate({
+                  to: '/auth',
+                  search: completedEmail ? { email: completedEmail } : {},
+                });
+              }}
+            >
+              {t.changePassword.goLogin}
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (token.length === 0) {
+    return (
+      <div className="mx-auto max-w-lg">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-[var(--tone-danger)]" />
+              {t.changePassword.blockedMissingTitle}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">{t.changePassword.blockedMissingDesc}</p>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/forgot-password">
+                <Button variant="primary" size="sm">
+                  {t.changePassword.requestNewLink}
+                </Button>
+              </Link>
+              <Link to={user ? '/profile' : '/auth'}>
+                <Button variant="outline" size="sm">
+                  {user ? t.changePassword.goProfile : t.changePassword.goLogin}
+                </Button>
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -148,11 +195,18 @@ export function ChangePasswordPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">{t.changePassword.blockedInvalidDesc}</p>
-            <Link to={user ? '/profile' : '/auth'}>
-              <Button variant="primary" size="sm">
-                {user ? t.changePassword.goProfile : t.changePassword.goLogin}
-              </Button>
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/forgot-password">
+                <Button variant="primary" size="sm">
+                  {t.changePassword.requestNewLink}
+                </Button>
+              </Link>
+              <Link to={user ? '/profile' : '/auth'}>
+                <Button variant="outline" size="sm">
+                  {user ? t.changePassword.goProfile : t.changePassword.goLogin}
+                </Button>
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -168,8 +222,14 @@ export function ChangePasswordPage() {
 
     setSubmitting(true);
     try {
+      const accountEmail = validationQuery.data.email ?? '';
       await authApi.confirmPasswordReset({ token, newPassword });
+      setCompletedEmail(accountEmail);
       setCompleted(true);
+      setToken('');
+      setNewPassword('');
+      setConfirmPassword('');
+      void refreshSession();
       showToast({
         tone: 'success',
         title: t.changePassword.successTitle,

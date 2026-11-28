@@ -15,8 +15,6 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   type AuthResponseDto,
   type AuthUserDto,
-  type ConfirmForgotPasswordInput,
-  confirmForgotPasswordSchema,
   type ConfirmPasswordResetInput,
   confirmPasswordResetSchema,
   type ForgotPasswordRequestResponseDto,
@@ -30,6 +28,8 @@ import {
   requestForgotPasswordSchema,
   type ResendVerificationInput,
   resendVerificationSchema,
+  type ValidatePasswordResetInput,
+  validatePasswordResetSchema,
   type VerifyEmailInput,
   verifyEmailSchema,
 } from '@dreamfive/shared';
@@ -121,23 +121,33 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   requestForgotPassword(
     @Body(new ZodValidationPipe(requestForgotPasswordSchema)) body: RequestForgotPasswordInput,
+    @Res({ passthrough: true }) reply: HeaderSetterReply,
   ): Promise<ForgotPasswordRequestResponseDto> {
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
     return this.authService.requestForgotPassword(body);
   }
 
-  @Post('forgot-password/confirm')
+  @Post('password-reset/validate')
   @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)
-  confirmForgotPassword(
-    @Body(new ZodValidationPipe(confirmForgotPasswordSchema)) body: ConfirmForgotPasswordInput,
-  ): Promise<{ readonly message: string }> {
-    return this.authService.confirmForgotPassword(body);
+  validatePasswordResetPost(
+    @Body(new ZodValidationPipe(validatePasswordResetSchema)) body: ValidatePasswordResetInput,
+    @Res({ passthrough: true }) reply: HeaderSetterReply,
+  ): Promise<PasswordResetValidationDto> {
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
+    return this.authService.validatePasswordResetToken(body.token);
   }
 
   @Get('password-reset/validate')
+  @UseGuards(RateLimitGuard)
   validatePasswordReset(
     @Query('token') token: string | undefined,
+    @Res({ passthrough: true }) reply: HeaderSetterReply,
   ): Promise<PasswordResetValidationDto> {
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
     return this.authService.validatePasswordResetToken(token);
   }
 
@@ -146,7 +156,10 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   confirmPasswordReset(
     @Body(new ZodValidationPipe(confirmPasswordResetSchema)) body: ConfirmPasswordResetInput,
+    @Res({ passthrough: true }) reply: HeaderSetterReply,
   ): Promise<{ readonly message: string }> {
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
     return this.authService.confirmPasswordReset(body);
   }
 
