@@ -331,9 +331,14 @@ test.describe('DreamFive Full Stack E2E', () => {
 
     await expect(playerDialog.getByLabel('Switch franchise')).toBeVisible();
     await expect(playerDialog.getByLabel('Switch player')).toBeVisible();
+    await expect(playerDialog.getByRole('tab', { name: /Games|Partidos/i })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(playerDialog.getByText(/Scoring \(|Puntaje \(/i)).toBeVisible({ timeout: 15_000 });
+    await playerDialog.getByRole('tab', { name: /Market|Mercado/i }).click();
     await expect(
-      playerDialog.getByText(/Dream Points Breakdown|Desglose de Dream Points/i),
-    ).toBeVisible({ timeout: 15_000 });
+      playerDialog.getByText(/Recent valuation history|Historial reciente de valoración/i),
+    ).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press('Escape');
     await expect(playerDialog).toBeHidden({ timeout: 5_000 });
 

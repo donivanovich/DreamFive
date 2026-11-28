@@ -22,12 +22,12 @@ export interface PlayerValuationChartProps {
   readonly marketHistory: readonly MarketHistoryEntryInput[];
 }
 
-const VIEW_WIDTH = 640;
-const VIEW_HEIGHT = 216;
-const PAD_LEFT = 10;
-const PAD_RIGHT = 64;
-const PAD_TOP = 36;
-const PAD_BOTTOM = 12;
+const VIEW_WIDTH = 840;
+const VIEW_HEIGHT = 240;
+const PAD_LEFT = 12;
+const PAD_RIGHT = 68;
+const PAD_TOP = 38;
+const PAD_BOTTOM = 14;
 const PLOT_WIDTH = VIEW_WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_HEIGHT = VIEW_HEIGHT - PAD_TOP - PAD_BOTTOM;
 const PLOT_RIGHT = PAD_LEFT + PLOT_WIDTH;
@@ -354,25 +354,6 @@ export function PlayerValuationChart({
           ) : null}
         </svg>
       </div>
-
-      {marketHistory.length > 0 ? (
-        <div className="space-y-1 border-t border-border/60 pt-2">
-          {marketHistory.slice(0, 3).map((entry, idx) => (
-            <div
-              key={`${entry.recordedAt}-${String(idx)}`}
-              className="flex items-center justify-between rounded border border-border/60 bg-card/50 px-2.5 py-1 text-xs"
-            >
-              <span className="truncate text-muted-foreground">{entry.reason}</span>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="font-medium text-foreground tabular-nums">
-                  {formatMillions(entry.priceMillions)}
-                </span>
-                <TrendDeltaBadge delta={entry.deltaMillions} />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
