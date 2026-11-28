@@ -363,7 +363,7 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     const initialEmail = `api-prof-${ts}@dreamfive.local`;
     const newEmail = `api-prof-new-${ts}@dreamfive.local`;
 
-    const bodyA = await registerAndVerifyUser({
+    let bodyA = await registerAndVerifyUser({
       email: initialEmail,
       password: 'Password123!',
       username: `userA_${ts.slice(-5)}`,
@@ -513,12 +513,23 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
       validateUsed.json<{ readonly valid: boolean; readonly reason?: string }>(),
     ).toMatchObject({ valid: false, reason: 'USED' });
 
+    const revokedOldSession = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { authorization: `Bearer ${bodyA.accessToken}` },
+    });
+    expect(revokedOldSession.statusCode).toBe(401);
+
     const loginNew = await server.inject({
       method: 'POST',
       url: '/auth/login',
       payload: { email: newEmail, password: 'NewPassword456!' },
     });
     expect(loginNew.statusCode).toBe(200);
+    bodyA = {
+      ...bodyA,
+      accessToken: loginNew.json<{ readonly accessToken: string }>().accessToken,
+    };
 
     // 5) Liga + admin ivan.k@dreamfive.local + bloqueo por rechazo (1 partido propuesto y deseado) y 5 partidos al aceptar
     const createRes = await server.inject({
