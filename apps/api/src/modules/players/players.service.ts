@@ -157,7 +157,7 @@ export class PlayersService {
       this.prisma.client.marketHistory.findMany({
         where: { leagueId, playerInstanceId: player.id },
         orderBy: { recordedAt: 'desc' },
-        take: 15,
+        take: 120,
       }),
     ]);
 

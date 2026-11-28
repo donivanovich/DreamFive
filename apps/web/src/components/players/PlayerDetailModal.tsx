@@ -10,6 +10,7 @@ import {
   TeamLogo,
   TrendDeltaBadge,
 } from '@/components/players/PlayerBadges';
+import { PlayerValuationChart } from '@/components/players/PlayerValuationChart';
 import { Badge } from '@/components/ui/Badge';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/toast-context';
@@ -581,29 +582,16 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
             )}
           </div>
 
-          {detailQuery.data.marketHistory.length > 0 ? (
-            <div>
-              <p className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                {t.playerUi.valuationHistoryTitle}
-              </p>
-              <div className="space-y-1">
-                {detailQuery.data.marketHistory.slice(0, 4).map((entry, idx) => (
-                  <div
-                    key={`${entry.recordedAt}-${String(idx)}`}
-                    className="flex items-center justify-between rounded border border-border/70 bg-surface-deep/50 px-2.5 py-1 text-xs"
-                  >
-                    <span className="truncate text-muted-foreground">{entry.reason}</span>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-medium text-foreground tabular-nums">
-                        {formatMillions(entry.priceMillions)}
-                      </span>
-                      <TrendDeltaBadge delta={entry.deltaMillions} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              {t.playerUi.valuationHistoryTitle}
+            </p>
+            <PlayerValuationChart
+              currentPriceMillions={detailQuery.data.player.priceMillions}
+              recentStats={recentStats}
+              marketHistory={detailQuery.data.marketHistory}
+            />
+          </div>
         </div>
       ) : null}
     </ModalDialog>
