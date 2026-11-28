@@ -21,6 +21,7 @@ Documentación oficial en español del prototipo Full Stack **DreamFive**.
   - [Puesta en marcha local](./development/local-setup.md): arranque paso a paso en Windows/Linux, variables de entorno y Docker Compose.
   - [Guía de pruebas](./development/testing.md): Vitest (unitarias, PostgreSQL real y Fastify HTTP) y Playwright E2E.
   - [Resolución de problemas](./development/troubleshooting.md): errores frecuentes, puertos, validación de usuario y diagnóstico.
+  - [Auditoría CI/CD y despliegue con Tailscale](./development/ci-cd-tailscale-audit.md): registro de incidencias, causas raíz, cambios y verificaciones del pipeline hacia Raspberry Pi 5.
 - **Seguridad (`security/`)**
   - [Política de seguridad](./security/security-policy.md)
   - [Auditoría de dependencias](./security/dependency-audit.md)
