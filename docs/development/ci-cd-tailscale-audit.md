@@ -4,15 +4,15 @@ Registro incremental de incidencias detectadas, causas raíz, cambios aplicados 
 
 ## Resumen del estado actual
 
-| Componente                                           | Estado                                   | Evidencia                                           |
-| ---------------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
-| CI (`Calidad estática, build y pruebas unitarias`)   | Verificado (verde)                       | Run `46174907019` (`19fd11d`)                       |
-| CI (`Pruebas de integración PostgreSQL + Redis`)     | Verificado (verde)                       | Run `46174907019` (`19fd11d`)                       |
-| CI (`Validación Docker y auditoría de dependencias`) | Verificado (verde)                       | Run `46174907019` (`19fd11d`)                       |
-| CI (`Pruebas E2E Playwright`)                        | Verificado (verde)                       | Run `46174907019` (`19fd11d`)                       |
-| CD (`Publicar imágenes linux/arm64 en GHCR`)         | Verificado (verde, 5 imágenes)           | Run `46175250542` (`19fd11d`)                       |
-| CD (`Desplegar en Raspberry Pi 5 (SSH)`)             | Bloqueado externamente en Tailscale ping | Job `141072915560`: `Ping host *** did not respond` |
-| Gateway público (`dreamfive.donivanovich.dev`)       | Caído durante la prueba                  | HTTP `530` / Cloudflare `error code: 1033`          |
+| Componente                                           | Estado                                  | Evidencia                                                                                       |
+| ---------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| CI (`Calidad estática, build y pruebas unitarias`)   | Verificado (verde)                      | Commit `dcbe6b3` (CI completo en verde)                                                         |
+| CI (`Pruebas de integración PostgreSQL + Redis`)     | Verificado (verde)                      | Commit `dcbe6b3` (CI completo en verde)                                                         |
+| CI (`Validación Docker y auditoría de dependencias`) | Verificado (verde)                      | Commit `dcbe6b3` (CI completo en verde)                                                         |
+| CI (`Pruebas E2E Playwright`)                        | Verificado (verde)                      | Commit `dcbe6b3` (CI completo en verde)                                                         |
+| CD (`Publicar imágenes linux/arm64 en GHCR`)         | Verificado (verde, 5 imágenes)          | Run `46185882132` (`dcbe6b3`)                                                                   |
+| CD (`Desplegar en Raspberry Pi 5 (SSH)`)             | Verificado (verde, despliegue completo) | Job `141106036520` (`sha-dcbe6b3`, Tailscale + TCP/22 + SSH + Compose + HTTP)                   |
+| Producción (`dreamfive.donivanovich.dev`)            | Verificado en vivo (`200 OK`)           | `/gateway-health`, `/api/health/ready`, `/forgot-password`, `/api/auth/forgot-password/request` |
 
 ## Registro cronológico de cambios
 
@@ -74,6 +74,23 @@ Registro incremental de incidencias detectadas, causas raíz, cambios aplicados 
   1. La Raspberry Pi 5 está apagada, sin acceso a internet o con `tailscaled`/`cloudflared` detenidos (coherente con Cloudflare `1033`).
   2. El secreto `DEPLOY_HOST` en el Environment `production` conserva la IP antigua desconectada (`100.109.42.65`) en lugar de `100.108.96.126`.
   3. La política ACL/Grants de Tailscale restringe el tráfico de nodos etiquetados (`tag:ci` no pertenece a `autogroup:member`) hacia `100.108.96.126`.
+- **Resolución:** Confirmada conectividad Tailscale y servicio en la Raspberry Pi 5 (`100.108.96.126`); en los runs `46183697840` y `46185882132` el ping Tailscale y la autenticación SSH (`StrictHostKeyChecking=yes`) completaron en segundos.
+
+### 5. `docker compose run --rm migrate` consumía el `stdin` del script SSH remoto
+
+- **Problema detectado:** En CD `46183697840` (`7040304`), el paso 10 terminó con código `0` tras aplicar la migración Prisma, pero los contenedores `api`, `worker` y `web` seguían ejecutando `dreamfive/*:local` (`Up 19 hours`), `.deploy_current_tag` no se creaba y las rutas nuevas devolvían `404` en producción.
+- **Causa raíz:** El script remoto se inyectaba por entrada estándar mediante `ssh ... bash -s -- ... <<'REMOTE_SCRIPT'`. Al ejecutar `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` sin `-T` ni `</dev/null`, `docker compose run` consumió el resto de `stdin` (todas las líneas posteriores a `migrate`), haciendo que `bash` recibiera `EOF` y saliera con `0` sin ejecutar `docker compose up -d`, los healthchecks ni el registro de `.deploy_current_tag`.
+- **Archivo modificado:** `.github/workflows/cd.yml`
+- **Solución aplicada:** Añadidos `-T` y `</dev/null` en `docker compose ... run --rm -T migrate </dev/null` y redirección `</dev/null` en los demás comandos `docker compose` / `docker` dentro del script remoto.
+- **Comprobaciones realizadas:**
+  - `pnpm run format:check` y `git diff --check` → exit code `0`.
+  - CD `46185882132` / job `141106036520` (`dcbe6b3`) → todos los pasos en `success`.
+  - Pruebas en vivo sobre `https://dreamfive.donivanovich.dev`:
+    - `GET /api/health/ready` → `200 OK` (`{"status":"ok","checks":{"database":"up","redis":"up"}}`).
+    - `GET /forgot-password` → `200 OK`.
+    - `POST /api/auth/forgot-password/request` con `{}` → `400 BAD_REQUEST` (validación Zod del nuevo endpoint activa en producción).
+- **Resultado:** Despliegue automático completo en Raspberry Pi 5 verificado extremo a extremo con PostgreSQL y Redis preservados.
+- **Commit asociado:** `dcbe6b3` (`fix(cd): prevent docker compose run migrate from consuming SSH stdin`)
 
 ## Lista de verificación de permisos mínimos Tailscale (OAuth y ACL)
 
