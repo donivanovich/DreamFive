@@ -34,7 +34,7 @@ const DEMO_USERS: readonly DemoUserSeed[] = [
     password: 'DreamFiveDemo!2026',
     role: 'ADMIN',
     username: 'Iván Kovac',
-    tag: '#D5-4821',
+    tag: '#482100',
     initials: 'IK',
   },
   {
@@ -42,7 +42,7 @@ const DEMO_USERS: readonly DemoUserSeed[] = [
     password: 'DreamFiveDemo!2026',
     role: 'USER',
     username: 'María Soler',
-    tag: '#D5-7310',
+    tag: '#731000',
     initials: 'MS',
   },
   {
@@ -50,7 +50,7 @@ const DEMO_USERS: readonly DemoUserSeed[] = [
     password: 'DreamFiveAdmin!2026',
     role: 'USER',
     username: 'Admin DreamFive',
-    tag: '#D5-0001',
+    tag: '#000001',
     initials: 'AD',
   },
 ];

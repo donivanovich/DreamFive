@@ -61,9 +61,10 @@ export class InvitationsService {
     readonly invitedByUserId: string;
     readonly tag: string;
   }): Promise<LeagueInvitationDto> {
-    const normalizedTag = params.tag.trim().toUpperCase();
-    const targetProfile = await this.prisma.client.userProfile.findFirst({
-      where: { tag: { equals: normalizedTag, mode: 'insensitive' } },
+    const trimmed = params.tag.trim();
+    const normalizedTag = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+    const targetProfile = await this.prisma.client.userProfile.findUnique({
+      where: { tag: normalizedTag },
       include: { user: true },
     });
     if (!targetProfile) {

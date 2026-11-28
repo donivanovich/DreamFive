@@ -275,7 +275,7 @@ export class LeaguesService {
     const participantDtos: LeagueParticipantDto[] = members.map((m) => ({
       userId: m.userId,
       username: m.user.profile?.username ?? m.user.email,
-      tag: m.user.profile?.tag ?? '#D5-0000',
+      tag: m.user.profile?.tag ?? '#000000',
       initials: m.user.profile?.initials ?? 'D5',
       avatarUrl: m.user.profile?.avatarUrl ?? null,
       role: m.role,

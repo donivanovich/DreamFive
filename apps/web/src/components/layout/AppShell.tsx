@@ -279,7 +279,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     };
   }, [leagueMenuOpen]);
 
-  const isChangePasswordRoute = pathname.startsWith('/change-password');
+  const isPublicPasswordRoute =
+    pathname.startsWith('/change-password') || pathname.startsWith('/forgot-password');
 
   if (isAuthLoading) {
     return (
@@ -295,7 +296,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     );
   }
 
-  if (isChangePasswordRoute) {
+  if (isPublicPasswordRoute) {
     return (
       <div
         {...backgroundHandlers}

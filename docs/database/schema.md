@@ -6,10 +6,10 @@ El esquema completo está definido en [`packages/database/prisma/schema.prisma`]
 
 ### 1. Identidad, sesiones, verificación y preferencias
 
-- `users` (`email` único, `emailVerifiedAt`, `passwordHash`, `role`).
-- `user_profiles` (`username`, `tag` único con formato `#D5-XXXX`, `initials`, `avatarUrl`, `preferencesJson`).
+- `users` (`email` único, `emailVerifiedAt`, `passwordHash`, `failedLoginAttempts`, `lockedUntil`, `role`).
+- `user_profiles` (`username`, `tag` único con formato `#XXXXXX` de 6 dígitos, `initials`, `avatarUrl`, `preferencesJson`).
 - `user_sessions` (`tokenHash` SHA-256 único, `expiresAt`, `revokedAt`).
-- `email_verification_tokens` y `password_reset_tokens` (códigos de 6 dígitos y enlaces únicos con expiración y un solo uso).
+- `email_verification_codes` y `password_reset_tokens` (códigos de 6 dígitos con hash salteado y contador `failedAttempts`, y enlaces únicos con expiración y un solo uso).
 
 ### 2. Catálogo base inmutable
 

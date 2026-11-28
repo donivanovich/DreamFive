@@ -210,6 +210,45 @@ export class MailService {
     });
   }
 
+  async sendPasswordResetCodeEmail(params: {
+    readonly to: string;
+    readonly username: string;
+    readonly code: string;
+    readonly expiresAt: Date;
+    readonly language?: AppLanguage;
+  }): Promise<void> {
+    const isEs = params.language === 'es';
+    // No incluir el código en el asunto evita exponerlo en notificaciones de pantalla bloqueada.
+    const subject = isEs
+      ? 'DreamFive · Código de recuperación de contraseña'
+      : 'DreamFive · Password recovery code';
+    const text = isEs
+      ? `Hola ${params.username},\n\nHas solicitado restablecer tu contraseña en DreamFive.\nTu código de seguridad de 6 dígitos es: ${params.code}\n\nCaduca en 10 minutos (${params.expiresAt.toISOString()}) y se invalida automáticamente tras 5 intentos fallidos.\nNunca compartas este código con nadie. Si no realizaste esta solicitud, ignora este mensaje.\n`
+      : `Hi ${params.username},\n\nYou requested to reset your DreamFive password.\nYour 6-digit security code is: ${params.code}\n\nIt expires in 10 minutes (${params.expiresAt.toISOString()}) and is automatically invalidated after 5 failed attempts.\nNever share this code with anyone. If you did not request this, you can safely ignore this email.\n`;
+    const html = renderEmailShell({
+      hasLogo: Boolean(this.logoBuffer),
+      title: isEs ? 'Recuperación de contraseña' : 'Password recovery',
+      greeting: isEs
+        ? `Hola ${escapeHtml(params.username)},`
+        : `Hi ${escapeHtml(params.username)},`,
+      body: isEs
+        ? 'Introduce este código de seguridad de 6 dígitos en la pantalla de recuperación de DreamFive para establecer una nueva contraseña. Por tu seguridad, nunca compartas este código con nadie.'
+        : 'Enter this 6-digit security code on the DreamFive password recovery page to set a new password. For your security, never share this code with anyone.',
+      code: params.code,
+      footer: isEs
+        ? 'Caduca en 10 minutos · Máximo 5 intentos · Si no solicitaste este código, ignora este correo.'
+        : 'Expires in 10 minutes · Max 5 attempts · If you did not request this code, ignore this email.',
+    });
+
+    await this.deliver({
+      to: params.to,
+      subject,
+      text,
+      html,
+      code: params.code,
+    });
+  }
+
   private async deliver(payload: {
     readonly to: string;
     readonly subject: string;

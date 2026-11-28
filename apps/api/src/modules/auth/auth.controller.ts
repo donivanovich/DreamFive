@@ -15,14 +15,19 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   type AuthResponseDto,
   type AuthUserDto,
+  type ConfirmForgotPasswordInput,
+  confirmForgotPasswordSchema,
   type ConfirmPasswordResetInput,
   confirmPasswordResetSchema,
+  type ForgotPasswordRequestResponseDto,
   type LoginInput,
   loginSchema,
   type PasswordResetValidationDto,
   type RegisterInput,
   type RegisterPendingResponseDto,
   registerSchema,
+  type RequestForgotPasswordInput,
+  requestForgotPasswordSchema,
   type ResendVerificationInput,
   resendVerificationSchema,
   type VerifyEmailInput,
@@ -109,6 +114,24 @@ export class AuthController {
       }),
     );
     return result;
+  }
+
+  @Post('forgot-password/request')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  requestForgotPassword(
+    @Body(new ZodValidationPipe(requestForgotPasswordSchema)) body: RequestForgotPasswordInput,
+  ): Promise<ForgotPasswordRequestResponseDto> {
+    return this.authService.requestForgotPassword(body);
+  }
+
+  @Post('forgot-password/confirm')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  confirmForgotPassword(
+    @Body(new ZodValidationPipe(confirmForgotPasswordSchema)) body: ConfirmForgotPasswordInput,
+  ): Promise<{ readonly message: string }> {
+    return this.authService.confirmForgotPassword(body);
   }
 
   @Get('password-reset/validate')

@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import {
   CheckCircle2,
   KeyRound,
@@ -26,13 +26,16 @@ import { authApi } from '@/services/dreamfive-api';
 type AuthStep = 'login' | 'register' | 'verify';
 
 export function AuthPage() {
+  const location = useLocation();
   const navigate = useNavigate();
   const { refreshSession, appearance, updateAppearance } = useDreamFiveState();
   const { t } = useI18n();
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<AuthStep>('login');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() =>
+    (new URLSearchParams(location.searchStr).get('email') ?? '').trim(),
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [verificationEmail, setVerificationEmail] = useState('');
@@ -326,12 +329,29 @@ export function AuthPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label
-                    htmlFor="auth-password"
-                    className="text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-                  >
-                    {t.auth.passwordLabel}
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="auth-password"
+                      className="text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      {t.auth.passwordLabel}
+                    </label>
+                    {mode === 'login' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const candidateEmail = email.trim();
+                          void navigate({
+                            to: '/forgot-password',
+                            search: candidateEmail ? { email: candidateEmail } : {},
+                          });
+                        }}
+                        className="cursor-pointer text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline"
+                      >
+                        {t.auth.forgotPasswordBtn}
+                      </button>
+                    ) : null}
+                  </div>
                   <PasswordInput
                     id="auth-password"
                     autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
@@ -407,7 +427,7 @@ export function AuthPage() {
                     <p className="font-semibold text-foreground">María S.</p>
                     <p className="text-[10px] text-muted-foreground">{t.auth.userRoleNote}</p>
                   </div>
-                  <Badge variant="outline">#D5-7310</Badge>
+                  <Badge variant="outline">#731000</Badge>
                 </button>
               </div>
             </div>

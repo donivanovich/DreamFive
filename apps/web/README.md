@@ -9,7 +9,7 @@ Aplicación web SSR/cliente de **DreamFive** construida con **TanStack Start**, 
 - **Marca visible:** `DreamFive` / `FANTASY MANAGER` (el nombre de paquete `@dreamfive/web` se mantiene internamente por compatibilidad del monorepo).
 - **Estética:** interfaz oscura deportiva (`#0b1016` fondo base, `#080c11` barra lateral/cabecera, `#0d141d` tarjetas, `#1d2836` bordes, `#ff8800` naranja primario, `#0be5ff` acento informativo).
 - **Tipografía:** `Barlow Condensed` para cabeceras y marcadores numéricos (`tabular-nums`), combinada con `IBM Plex Sans` para cuerpo y tablas.
-- **Navegación:** barra lateral fija en escritorio (`240px`) + drawer responsive en móvil/tablet + cabecera con selector de liga activa y perfil del mánager (`#D5-4821`).
+- **Navegación:** barra lateral fija en escritorio (`240px`) + drawer responsive en móvil/tablet + cabecera con selector de liga activa y perfil del mánager (`#482100`).
 
 ## Rutas implementadas (prototipo visual)
 

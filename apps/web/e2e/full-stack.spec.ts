@@ -337,13 +337,13 @@ test.describe('DreamFive Full Stack E2E', () => {
     await page.keyboard.press('Escape');
     await expect(playerDialog).toBeHidden({ timeout: 5_000 });
 
-    // 11. Rankings: no #D5-xxxx tag, updated team names, NO avatars on CPU rows
+    // 11. Rankings: no manager #XXXXXX tag, updated team names, NO avatars on CPU rows
     await page.locator('a[href="/rankings"]').first().click();
     await expect(page.getByText(/Los Angeles Rivers|Chicago Bisons/i).first()).toBeVisible({
       timeout: 15_000,
     });
     const standingsTableText = await page.locator('table').first().innerText();
-    expect(standingsTableText).not.toMatch(/#D5-\d{4}/);
+    expect(standingsTableText).not.toMatch(/#\d{6}|#D5-\d{4}/);
 
     const cpuRowsWithAvatars = await page
       .locator('tbody tr')

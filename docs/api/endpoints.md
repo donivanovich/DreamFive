@@ -4,28 +4,30 @@ La API corre bajo **NestJS + Fastify** (puerto `3101` en `.env`, Swagger interac
 
 ## Endpoints públicos y de usuario
 
-| Método y ruta                           | Guard / Autenticación      | Descripción                                                                                              |
-| --------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `GET /health`                           | Público                    | Estado básico _liveness_ de la API                                                                       |
-| `GET /health/ready`                     | Público                    | Comprobación real de PostgreSQL y Redis                                                                  |
-| `POST /auth/register`                   | Público + `RateLimitGuard` | Registra usuario (`^[a-zA-Z0-9._-]+$`), asigna `#D5-XXXX` y envía código de 6 dígitos por SMTP           |
-| `POST /auth/verify-email`               | Público + `RateLimitGuard` | Valida el código de 6 dígitos recibido por correo y abre sesión autenticada                              |
-| `POST /auth/resend-verification`        | Público + `RateLimitGuard` | Reenvía un nuevo código de verificación de 6 dígitos                                                     |
-| `POST /auth/login`                      | Público + `RateLimitGuard` | Valida credenciales (`403 EMAIL_NOT_VERIFIED` si falta confirmar el correo) y emite sesión               |
-| `GET /auth/password-reset/validate`     | Público                    | Comprueba si el token recibido por correo en `/change-password?token=...` es válido                      |
-| `POST /auth/password-reset/confirm`     | Público + `RateLimitGuard` | Confirma y guarda la nueva contraseña invalidando el token de un solo uso y revocando sesiones previas   |
-| `POST /auth/logout`                     | Cookie / Bearer            | Revoca el hash de sesión en PostgreSQL y limpia la cookie                                                |
-| `GET /auth/session`                     | Público                    | Comprueba sesión opcional y devuelve `{ user: null }` o el usuario autenticado                           |
-| `GET /auth/me`                          | `SessionAuthGuard`         | Devuelve el usuario autenticado actual (`401` si no hay sesión)                                          |
-| `GET /users/me`                         | `SessionAuthGuard`         | Perfil actual                                                                                            |
-| `PATCH /users/me/profile`               | `SessionAuthGuard`         | Actualiza `username`                                                                                     |
-| `POST /users/me/email-change/request`   | `SessionAuthGuard`         | Verifica `currentPassword` y envía código de 6 dígitos al nuevo correo propuesto                         |
-| `POST /users/me/email-change/confirm`   | `SessionAuthGuard`         | Valida el código de 6 dígitos y confirma el nuevo correo en la cuenta                                    |
-| `POST /users/me/password-reset/request` | `SessionAuthGuard`         | Envía enlace único por correo hacia `/change-password?token=...`                                         |
-| `POST /users/me/avatar`                 | `SessionAuthGuard`         | Sube imagen de perfil multipart (`PNG`, `JPG`, `WEBP`, máx. 5 MB) servida en `/uploads/avatars/*`        |
-| `DELETE /users/me/avatar`               | `SessionAuthGuard`         | Elimina la foto de perfil personalizada del usuario                                                      |
-| `PATCH /users/me/preferences`           | `SessionAuthGuard`         | Persiste preferencias competitivas, `themeMode` (`dark`/`light`), `accentColor` y `language` (`en`/`es`) |
-| `GET /users/search?q=`                  | `SessionAuthGuard`         | Busca mánagers por alias o etiqueta `#D5-...`                                                            |
+| Método y ruta                           | Guard / Autenticación      | Descripción                                                                                                          |
+| --------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                           | Público                    | Estado básico _liveness_ de la API                                                                                   |
+| `GET /health/ready`                     | Público                    | Comprobación real de PostgreSQL y Redis                                                                              |
+| `POST /auth/register`                   | Público + `RateLimitGuard` | Registra usuario (`^[a-zA-Z0-9._-]+$`), asigna `#XXXXXX` (6 dígitos) y envía código de 6 dígitos por SMTP            |
+| `POST /auth/verify-email`               | Público + `RateLimitGuard` | Valida el código de 6 dígitos recibido por correo y abre sesión autenticada                                          |
+| `POST /auth/resend-verification`        | Público + `RateLimitGuard` | Reenvía un nuevo código de verificación de 6 dígitos                                                                 |
+| `POST /auth/login`                      | Público + `RateLimitGuard` | Valida credenciales (`403 EMAIL_NOT_VERIFIED` si falta verificar, `429 ACCOUNT_LOCKED` tras 5 fallos) y emite sesión |
+| `POST /auth/forgot-password/request`    | Público + `RateLimitGuard` | Envía por SMTP un código de recuperación de 6 dígitos (caducidad 10 min, cooldown 60 s, sin enumeración)             |
+| `POST /auth/forgot-password/confirm`    | Público + `RateLimitGuard` | Verifica el código de 6 dígitos (máx. 5 intentos), cambia contraseña, limpia bloqueos y revoca sesiones              |
+| `GET /auth/password-reset/validate`     | Público                    | Comprueba si el token recibido por correo en `/change-password?token=...` es válido                                  |
+| `POST /auth/password-reset/confirm`     | Público + `RateLimitGuard` | Confirma y guarda la nueva contraseña invalidando el token de un solo uso y revocando sesiones previas               |
+| `POST /auth/logout`                     | Cookie / Bearer            | Revoca el hash de sesión en PostgreSQL y limpia la cookie                                                            |
+| `GET /auth/session`                     | Público                    | Comprueba sesión opcional y devuelve `{ user: null }` o el usuario autenticado                                       |
+| `GET /auth/me`                          | `SessionAuthGuard`         | Devuelve el usuario autenticado actual (`401` si no hay sesión)                                                      |
+| `GET /users/me`                         | `SessionAuthGuard`         | Perfil actual                                                                                                        |
+| `PATCH /users/me/profile`               | `SessionAuthGuard`         | Actualiza `username`                                                                                                 |
+| `POST /users/me/email-change/request`   | `SessionAuthGuard`         | Verifica `currentPassword` y envía código de 6 dígitos al nuevo correo propuesto                                     |
+| `POST /users/me/email-change/confirm`   | `SessionAuthGuard`         | Valida el código de 6 dígitos y confirma el nuevo correo en la cuenta                                                |
+| `POST /users/me/password-reset/request` | `SessionAuthGuard`         | Envía enlace único por correo hacia `/change-password?token=...`                                                     |
+| `POST /users/me/avatar`                 | `SessionAuthGuard`         | Sube imagen de perfil multipart (`PNG`, `JPG`, `WEBP`, máx. 5 MB) servida en `/uploads/avatars/*`                    |
+| `DELETE /users/me/avatar`               | `SessionAuthGuard`         | Elimina la foto de perfil personalizada del usuario                                                                  |
+| `PATCH /users/me/preferences`           | `SessionAuthGuard`         | Persiste preferencias competitivas, `themeMode` (`dark`/`light`), `accentColor` y `language` (`en`/`es`)             |
+| `GET /users/search?q=`                  | `SessionAuthGuard`         | Busca mánager únicamente por etiqueta exacta `#XXXXXX` (6 dígitos; nunca por alias)                                  |
 
 ## Ligas e invitaciones
 
@@ -36,7 +38,7 @@ La API corre bajo **NestJS + Fastify** (puerto `3101` en `.env`, Swagger interac
 | `GET /leagues/:leagueId`                 | `LeagueMemberGuard`    | Detalle de la liga, temporada activa y participantes humanos                                              |
 | `GET /invitations/pending`               | `SessionAuthGuard`     | Lista invitaciones pendientes recibidas por el usuario                                                    |
 | `GET /leagues/:leagueId/invitations`     | `LeaguePresidentGuard` | Lista invitaciones emitidas en la liga                                                                    |
-| `POST /leagues/:leagueId/invitations`    | `LeaguePresidentGuard` | Invita por etiqueta exacta `#D5-XXXX`                                                                     |
+| `POST /leagues/:leagueId/invitations`    | `LeaguePresidentGuard` | Invita únicamente por etiqueta exacta `#XXXXXX` (6 dígitos)                                               |
 | `POST /invitations/:invitationId/accept` | `SessionAuthGuard`     | Asigna equipo CPU disponible al azar heredando sus Dream Points actuales                                  |
 | `POST /invitations/:invitationId/reject` | `SessionAuthGuard`     | Rechaza invitación pendiente                                                                              |
 

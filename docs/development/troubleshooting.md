@@ -13,7 +13,7 @@
 ## 3. Error `409 Conflict` al crear una segunda liga
 
 - **Causa:** la regla v0.3 limita a **1 sola presidencia activa simultánea** por usuario, reforzada en NestJS y en PostgreSQL (`leagues_one_active_presidency_per_user`).
-- **Solución:** para jugar en otra liga adicional, solicita a otro presidente que te invite mediante tu etiqueta `#D5-XXXX` desde la pantalla **My Leagues / Mis ligas**.
+- **Solución:** para jugar en otra liga adicional, solicita a otro presidente que te invite mediante tu etiqueta `#XXXXXX` (6 dígitos) desde la pantalla **My Leagues / Mis ligas**.
 
 ## 4. No aparece el apartado `Simulation` o responde `403 Forbidden`
 

@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { AVAILABILITY_STATUSES, MARKET_MODES, PLAYER_ROLES, POSITIONS } from '../enums/index.js';
 
 const normalizedEmailSchema = z
-  .email()
-  .max(160)
-  .transform((value) => value.trim().toLowerCase());
+  .string()
+  .trim()
+  .pipe(z.email().max(160))
+  .transform((value) => value.toLowerCase());
 
 const usernameSchema = z
   .string()
@@ -57,6 +58,16 @@ export const confirmPasswordResetSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+export const requestForgotPasswordSchema = z.object({
+  email: normalizedEmailSchema,
+});
+
+export const confirmForgotPasswordSchema = z.object({
+  email: normalizedEmailSchema,
+  code: emailVerificationCodeSchema,
+  newPassword: z.string().min(8).max(128),
+});
+
 export const loginSchema = z.object({
   email: z
     .email()
@@ -86,8 +97,8 @@ export const inviteByTagSchema = z.object({
   tag: z
     .string()
     .trim()
-    .regex(/^#D5-[A-Z0-9]{4,8}$/i, 'Formato de tag esperado: #D5-XXXX')
-    .transform((value) => value.toUpperCase()),
+    .transform((value) => (value.startsWith('#') ? value : `#${value}`))
+    .pipe(z.string().regex(/^#\d{6}$/, 'Formato de etiqueta esperado: #XXXXXX (6 números)')),
 });
 
 export const respondInvitationSchema = z.object({

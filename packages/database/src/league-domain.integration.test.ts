@@ -61,7 +61,7 @@ describeIfDb(
       suffix: string,
     ): Promise<{ readonly id: string; readonly tag: string }> {
       const email = `it-domain-${suffix}-${String(Date.now())}@dreamfive.local`;
-      const tag = `#D5-${String(Math.floor(1000 + Math.random() * 8999))}`;
+      const tag = `#${String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0')}`;
       const user = await prisma.user.create({
         data: {
           email,

@@ -30,7 +30,7 @@ Ejecuta secuencialmente:
   - Cálculo de `FantasyScore` exclusivamente sobre los 5 titulares alineados.
   - Herencia automática de puntos del equipo CPU al aceptar invitación tardía.
   - Rechazo de traspasos inválidos (`< 50 %` valor o ruptura de 18 jugadores/5 posiciones), ejecución ACID, rechazo `409` ante doble aceptación idempotente y salto de temporada mensual manteniendo jugadores e historial.
-- **`apps/api/src/app.integration.test.ts`:** levanta `AppModule.forRoot(env)` sobre `FastifyAdapter` real y verifica por HTTP `.inject(...)`: registro + verificación por correo, `#D5-XXXX`, bloqueo por partidos en traspasos, restricción administrativa de simulación, invitación + aceptación con Dream Points heredados, `PUT /lineup` y revocación tras `POST /auth/logout`.
+- **`apps/api/src/app.integration.test.ts`:** levanta `AppModule.forRoot(env)` sobre `FastifyAdapter` real y verifica por HTTP `.inject(...)`: registro + verificación por correo, etiquetas `#XXXXXX` (6 dígitos), invitación exclusiva por etiqueta, recuperación de contraseña por código SMTP + bloqueo por fuerza bruta, bloqueo por partidos en traspasos, restricción administrativa de simulación, invitación + aceptación con Dream Points heredados, `PUT /lineup` y revocación tras `POST /auth/logout`.
 
 ## 4. Pruebas End-to-End en navegador real (Playwright)
 

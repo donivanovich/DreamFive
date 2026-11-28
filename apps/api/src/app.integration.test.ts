@@ -133,7 +133,7 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
           profile: {
             create: {
               username: 'Iván Kovac',
-              tag: '#D5-4821',
+              tag: '#482100',
               initials: 'IK',
               preferencesJson: {
                 tradeAlerts: true,
@@ -217,7 +217,7 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
       password: 'DreamFiveApi!2026',
       username: `pres_api_${ts.slice(-5)}`,
     });
-    expect(presBody.user.tag).toMatch(/^#D5-\d{4}$/);
+    expect(presBody.user.tag).toMatch(/^#\d{6}$/);
 
     const memBody = await registerAndVerifyUser({
       email: `api-mem-${ts}@dreamfive.local`,
@@ -1130,4 +1130,239 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
     });
     expect(deletedLeagueRow).toBeNull();
   }, 120_000);
+
+  it('invitaciones solo por etiqueta #XXXXXX, recuperación de contraseña por SMTP, revocación de sesiones y bloqueo por fuerza bruta', async () => {
+    if (!app || !mail) {
+      throw new Error('Infraestructura no inicializada.');
+    }
+    const server = app;
+    const ts = String(Date.now());
+
+    const owner = await registerAndVerifyUser({
+      email: `api-sec-owner-${ts}@dreamfive.local`,
+      password: 'OldPassword!2026',
+      username: `sec_own_${ts.slice(-5)}`,
+    });
+    expect(owner.user.tag).toMatch(/^#\d{6}$/);
+
+    const target = await registerAndVerifyUser({
+      email: `api-sec-target-${ts}@dreamfive.local`,
+      password: 'TargetPass!2026',
+      username: `sec_tgt_${ts.slice(-5)}`,
+    });
+    expect(target.user.tag).toMatch(/^#\d{6}$/);
+
+    // 1) Búsqueda de usuarios no permite alias ni etiquetas parciales; solo #XXXXXX exacto
+    const aliasSearch = await server.inject({
+      method: 'GET',
+      url: `/users/search?q=${encodeURIComponent(`sec_tgt_${ts.slice(-5)}`)}`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(aliasSearch.statusCode).toBe(200);
+    expect(aliasSearch.json<readonly unknown[]>()).toHaveLength(0);
+
+    const exactTagSearch = await server.inject({
+      method: 'GET',
+      url: `/users/search?q=${encodeURIComponent(target.user.tag)}`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(exactTagSearch.statusCode).toBe(200);
+    expect(exactTagSearch.json<readonly { readonly tag: string }[]>()).toHaveLength(1);
+
+    // 2) Crear liga y comprobar rechazo de alias y formato antiguo #D5-XXXX en invitaciones
+    const leagueRes = await server.inject({
+      method: 'POST',
+      url: '/leagues',
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: { name: `Security Tag League ${ts}`, marketMode: 'LEAGUE_ISOLATED' },
+    });
+    expect(leagueRes.statusCode).toBe(201);
+    const leagueId = leagueRes.json<{ readonly leagueId: string }>().leagueId;
+    createdLeagueIds.push(leagueId);
+
+    const inviteByAlias = await server.inject({
+      method: 'POST',
+      url: `/leagues/${leagueId}/invitations`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: { tag: `sec_tgt_${ts.slice(-5)}` },
+    });
+    expect(inviteByAlias.statusCode).toBe(400);
+
+    const inviteByOldFormat = await server.inject({
+      method: 'POST',
+      url: `/leagues/${leagueId}/invitations`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: { tag: '#D5-7310' },
+    });
+    expect(inviteByOldFormat.statusCode).toBe(400);
+
+    const inviteByNewTag = await server.inject({
+      method: 'POST',
+      url: `/leagues/${leagueId}/invitations`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: { tag: target.user.tag },
+    });
+    expect(inviteByNewTag.statusCode).toBe(201);
+
+    // 3) Bloqueo temporal de cuenta (pass bloq) tras 5 intentos fallidos de login
+    for (let i = 0; i < 4; i += 1) {
+      const badLogin = await server.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: owner.user.email, password: 'WrongPassword!999' },
+      });
+      expect(badLogin.statusCode).toBe(401);
+    }
+    const fifthBadLogin = await server.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: owner.user.email, password: 'WrongPassword!999' },
+    });
+    expect(fifthBadLogin.statusCode).toBe(429);
+
+    const lockedLoginWithValidPass = await server.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: owner.user.email, password: 'OldPassword!2026' },
+    });
+    expect(lockedLoginWithValidPass.statusCode).toBe(429);
+
+    // 4) Recuperación de contraseña: sin enumeración para correo inexistente
+    const outboxCountBefore = mail.getTestOutbox().length;
+    const unknownResetReq = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/request',
+      payload: { email: `nonexistent-${ts}@dreamfive.local` },
+    });
+    expect(unknownResetReq.statusCode).toBe(200);
+    expect(mail.getTestOutbox().length).toBe(outboxCountBefore);
+
+    // 5) Solicitud real de código de 6 dígitos por SMTP (sin exponer código en el asunto)
+    const resetReq = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/request',
+      payload: { email: owner.user.email },
+    });
+    expect(resetReq.statusCode).toBe(200);
+
+    // Cooldown anti-spam de reenvío inmediato -> 429
+    const immediateResend = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/request',
+      payload: { email: owner.user.email },
+    });
+    expect(immediateResend.statusCode).toBe(429);
+
+    const resetEmail = [...mail.getTestOutbox()]
+      .reverse()
+      .find((m) => m.to === owner.user.email && m.code);
+    if (!resetEmail?.code) {
+      throw new Error('No se capturó el correo de recuperación de contraseña.');
+    }
+    expect(resetEmail.code).toMatch(/^\d{6}$/);
+    expect(resetEmail.subject).not.toContain(resetEmail.code);
+
+    // Rechazar reutilización de la contraseña actual
+    const samePassConfirm = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/confirm',
+      payload: {
+        email: owner.user.email,
+        code: resetEmail.code,
+        newPassword: 'OldPassword!2026',
+      },
+    });
+    expect(samePassConfirm.statusCode).toBe(400);
+
+    // Confirmar recuperación con nueva contraseña válida
+    const confirmReset = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/confirm',
+      payload: {
+        email: owner.user.email,
+        code: resetEmail.code,
+        newPassword: 'NewSecurePassword!2026',
+      },
+    });
+    expect(confirmReset.statusCode).toBe(200);
+
+    // Reutilizar el código ya consumido debe fallar
+    const replayReset = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/confirm',
+      payload: {
+        email: owner.user.email,
+        code: resetEmail.code,
+        newPassword: 'AnotherPassword!2026',
+      },
+    });
+    expect(replayReset.statusCode).toBe(400);
+
+    // La sesión antigua queda revocada inmediatamente por seguridad
+    const oldSessionMe = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(oldSessionMe.statusCode).toBe(401);
+
+    // El bloqueo de login fue limpiado y la nueva contraseña funciona
+    const newLogin = await server.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: owner.user.email, password: 'NewSecurePassword!2026' },
+    });
+    expect(newLogin.statusCode).toBe(200);
+
+    // 6) Protección anti-robo/fuerza bruta sobre el código OTP (5 intentos fallidos invalidan código y bloquean)
+    const targetResetReq = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/request',
+      payload: { email: target.user.email },
+    });
+    expect(targetResetReq.statusCode).toBe(200);
+    const targetResetEmail = [...mail.getTestOutbox()]
+      .reverse()
+      .find((m) => m.to === target.user.email && m.code);
+    if (!targetResetEmail?.code) {
+      throw new Error('No se capturó el correo de recuperación para el usuario objetivo.');
+    }
+    const wrongOtp = targetResetEmail.code === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 4; i += 1) {
+      const badOtpRes = await server.inject({
+        method: 'POST',
+        url: '/auth/forgot-password/confirm',
+        payload: {
+          email: target.user.email,
+          code: wrongOtp,
+          newPassword: 'BrandNewPass!2026',
+        },
+      });
+      expect(badOtpRes.statusCode).toBe(400);
+    }
+
+    const fifthBadOtpRes = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/confirm',
+      payload: {
+        email: target.user.email,
+        code: wrongOtp,
+        newPassword: 'BrandNewPass!2026',
+      },
+    });
+    expect(fifthBadOtpRes.statusCode).toBe(429);
+
+    // Incluso el código real queda bloqueado/invalidado tras los 5 fallos
+    const validAfterBurnRes = await server.inject({
+      method: 'POST',
+      url: '/auth/forgot-password/confirm',
+      payload: {
+        email: target.user.email,
+        code: targetResetEmail.code,
+        newPassword: 'BrandNewPass!2026',
+      },
+    });
+    expect(validAfterBurnRes.statusCode).toBe(429);
+  }, 60_000);
 });

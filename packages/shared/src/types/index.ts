@@ -18,6 +18,7 @@ import type { ScoringWeightsConfig } from '../constants/index.js';
 import type {
   advanceGameClockSchema,
   confirmEmailChangeSchema,
+  confirmForgotPasswordSchema,
   confirmPasswordResetSchema,
   createLeagueSchema,
   createTransferOfferSchema,
@@ -26,6 +27,7 @@ import type {
   loginSchema,
   registerSchema,
   requestEmailChangeSchema,
+  requestForgotPasswordSchema,
   resendVerificationSchema,
   respondInvitationSchema,
   respondTransferOfferSchema,
@@ -45,6 +47,8 @@ export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 export type RequestEmailChangeInput = z.infer<typeof requestEmailChangeSchema>;
 export type ConfirmEmailChangeInput = z.infer<typeof confirmEmailChangeSchema>;
 export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;
+export type RequestForgotPasswordInput = z.infer<typeof requestForgotPasswordSchema>;
+export type ConfirmForgotPasswordInput = z.infer<typeof confirmForgotPasswordSchema>;
 export type CreateLeagueInput = z.infer<typeof createLeagueSchema>;
 export type InviteByTagInput = z.infer<typeof inviteByTagSchema>;
 export type RespondInvitationInput = z.infer<typeof respondInvitationSchema>;
@@ -98,6 +102,12 @@ export interface PasswordResetRequestResponseDto {
   readonly sent: true;
   readonly email: string;
   readonly expiresAt: string;
+}
+
+export interface ForgotPasswordRequestResponseDto {
+  readonly sent: true;
+  readonly expiresAt: string;
+  readonly cooldownSeconds: number;
 }
 
 export interface PasswordResetValidationDto {

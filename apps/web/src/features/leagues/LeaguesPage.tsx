@@ -17,7 +17,7 @@ import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatStatNumber } from '@/lib/formatters';
 import { translateInvitationStatus, translateLeagueRole } from '@/lib/i18n';
-import { invitationsApi, leaguesApi, seasonsApi, usersApi } from '@/services/dreamfive-api';
+import { invitationsApi, leaguesApi, seasonsApi } from '@/services/dreamfive-api';
 
 export function LeaguesPage() {
   const queryClient = useQueryClient();
@@ -36,7 +36,6 @@ export function LeaguesPage() {
   const [leagueName, setLeagueName] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteTag, setInviteTag] = useState('');
-  const [managerSearch, setManagerSearch] = useState('');
 
   const hasActivePresidency = leagues.some(
     (l) => l.userRole === 'PRESIDENT' && l.status === 'ACTIVE',
@@ -57,12 +56,6 @@ export function LeaguesPage() {
     queryKey: ['league', activeLeague?.id, 'invitations'],
     queryFn: () => invitationsApi.listByLeague(activeLeague?.id ?? ''),
     enabled: activeLeague !== null && activeLeague.userRole === 'PRESIDENT',
-  });
-
-  const managerSearchQuery = useQuery({
-    queryKey: ['users', 'search', managerSearch],
-    queryFn: () => usersApi.search(managerSearch),
-    enabled: inviteOpen && managerSearch.trim().length >= 2,
   });
 
   const createLeagueMutation = useMutation({
@@ -175,10 +168,12 @@ export function LeaguesPage() {
 
   const handleInviteSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!inviteTag.trim()) {
+    const digits = inviteTag.replace(/\D/g, '').slice(0, 6);
+    if (digits.length !== 6) {
+      showToast({ tone: 'error', message: t.leagues.exactTagHint });
       return;
     }
-    sendInviteMutation.mutate(inviteTag.trim().toUpperCase());
+    sendInviteMutation.mutate(`#${digits}`);
   };
 
   const pendingInvitations = pendingInvitationsQuery.data ?? [];
@@ -495,82 +490,47 @@ export function LeaguesPage() {
         title={t.leagues.inviteModalTitle}
         description={t.leagues.inviteModalDesc}
       >
-        <div className="space-y-4">
+        <form onSubmit={handleInviteSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="search-manager" className="text-xs font-semibold uppercase">
-              {t.leagues.searchUserLabel}
+            <label htmlFor="invite-tag" className="text-xs font-semibold uppercase">
+              {t.leagues.exactTagLabel}
             </label>
             <Input
-              id="search-manager"
-              placeholder={t.leagues.searchUserPlaceholder}
-              value={managerSearch}
+              id="invite-tag"
+              inputMode="numeric"
+              maxLength={7}
+              placeholder="#731000"
+              value={inviteTag}
               onChange={(e) => {
-                setManagerSearch(e.target.value);
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setInviteTag(digits.length > 0 ? `#${digits}` : '');
               }}
+              className="font-mono tracking-wider"
+              required
             />
-            {(managerSearchQuery.data ?? []).length > 0 ? (
-              <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border border-border bg-surface-deep p-1.5">
-                {(managerSearchQuery.data ?? []).map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => {
-                      setInviteTag(u.tag);
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-secondary/60"
-                  >
-                    <span className="flex items-center gap-2 font-medium text-foreground">
-                      <UserAvatar
-                        initials={u.initials}
-                        username={u.username}
-                        avatarUrl={u.avatarUrl}
-                        size="sm"
-                      />
-                      {u.username}
-                    </span>
-                    <span className="text-primary">{u.tag}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            <p className="text-xs text-muted-foreground">{t.leagues.exactTagHint}</p>
           </div>
-
-          <form onSubmit={handleInviteSubmit} className="space-y-3">
-            <div className="space-y-1.5">
-              <label htmlFor="invite-tag" className="text-xs font-semibold uppercase">
-                {t.leagues.exactTagLabel}
-              </label>
-              <Input
-                id="invite-tag"
-                placeholder="#D5-7310"
-                value={inviteTag}
-                onChange={(e) => {
-                  setInviteTag(e.target.value);
-                }}
-                required
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setInviteOpen(false);
-                }}
-              >
-                {t.common.close}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={sendInviteMutation.isPending}
-              >
-                {sendInviteMutation.isPending ? t.leagues.sendingBtn : t.leagues.sendInviteBtn}
-              </Button>
-            </div>
-          </form>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setInviteOpen(false);
+              }}
+            >
+              {t.common.close}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={sendInviteMutation.isPending || inviteTag.replace(/\D/g, '').length !== 6}
+            >
+              {sendInviteMutation.isPending ? t.leagues.sendingBtn : t.leagues.sendInviteBtn}
+            </Button>
+          </div>
+        </form>
       </ModalDialog>
     </div>
   );

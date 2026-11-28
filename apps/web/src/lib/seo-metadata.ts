@@ -67,6 +67,11 @@ const ROUTE_SHARE_COPY: Readonly<Record<string, RouteShareCopy>> = {
     description:
       'Sign in or create your DreamFive manager account to compete in 24/7 private fantasy basketball leagues.',
   },
+  '/forgot-password': {
+    title: 'Recover password · DreamFive',
+    description:
+      'Reset your DreamFive account password securely with a 6-digit verification code sent by email.',
+  },
 };
 
 export interface ShareMetaTag {

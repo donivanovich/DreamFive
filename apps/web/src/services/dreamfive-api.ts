@@ -4,12 +4,14 @@ import type {
   AuthUserDto,
   AvailabilityStatus,
   ConfirmEmailChangeInput,
+  ConfirmForgotPasswordInput,
   ConfirmPasswordResetInput,
   CreateLeagueInput,
   CreateTransferOfferInput,
   DeleteAccountInput,
   DevLeagueStatusDto,
   EmailChangeRequestResponseDto,
+  ForgotPasswordRequestResponseDto,
   LeagueInvitationDto,
   LeagueMailCategory,
   LeagueMailListResponseDto,
@@ -31,6 +33,7 @@ import type {
   RegisterInput,
   RegisterPendingResponseDto,
   RequestEmailChangeInput,
+  RequestForgotPasswordInput,
   ResendVerificationInput,
   SeasonSummaryDto,
   StandingEntryDto,
@@ -191,6 +194,20 @@ export const authApi = {
   },
   confirmPasswordReset(input: ConfirmPasswordResetInput): Promise<{ readonly message: string }> {
     return apiFetch<{ readonly message: string }>('/auth/password-reset/confirm', {
+      method: 'POST',
+      body: input,
+    });
+  },
+  requestForgotPassword(
+    input: RequestForgotPasswordInput,
+  ): Promise<ForgotPasswordRequestResponseDto> {
+    return apiFetch<ForgotPasswordRequestResponseDto>('/auth/forgot-password/request', {
+      method: 'POST',
+      body: input,
+    });
+  },
+  confirmForgotPassword(input: ConfirmForgotPasswordInput): Promise<{ readonly message: string }> {
+    return apiFetch<{ readonly message: string }>('/auth/forgot-password/confirm', {
       method: 'POST',
       body: input,
     });

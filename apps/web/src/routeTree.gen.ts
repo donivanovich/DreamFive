@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as ChangePasswordIndexRouteImport } from './routes/change-password/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
+import { Route as ForgotPasswordIndexRouteImport } from './routes/forgot-password/index'
 import { Route as LeaguesIndexRouteImport } from './routes/leagues/index'
 import { Route as LineupIndexRouteImport } from './routes/lineup/index'
 import { Route as MailIndexRouteImport } from './routes/mail/index'
@@ -44,6 +45,11 @@ const ChangePasswordIndexRoute = ChangePasswordIndexRouteImport.update({
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
   id: '/dashboard/',
   path: '/dashboard/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordIndexRoute = ForgotPasswordIndexRouteImport.update({
+  id: '/forgot-password/',
+  path: '/forgot-password/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeaguesIndexRoute = LeaguesIndexRouteImport.update({
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/auth/': typeof AuthIndexRoute
   '/change-password/': typeof ChangePasswordIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/forgot-password/': typeof ForgotPasswordIndexRoute
   '/leagues/': typeof LeaguesIndexRoute
   '/lineup/': typeof LineupIndexRoute
   '/mail/': typeof MailIndexRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthIndexRoute
   '/change-password': typeof ChangePasswordIndexRoute
   '/dashboard': typeof DashboardIndexRoute
+  '/forgot-password': typeof ForgotPasswordIndexRoute
   '/leagues': typeof LeaguesIndexRoute
   '/lineup': typeof LineupIndexRoute
   '/mail': typeof MailIndexRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/auth/': typeof AuthIndexRoute
   '/change-password/': typeof ChangePasswordIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/forgot-password/': typeof ForgotPasswordIndexRoute
   '/leagues/': typeof LeaguesIndexRoute
   '/lineup/': typeof LineupIndexRoute
   '/mail/': typeof MailIndexRoute
@@ -169,6 +178,7 @@ export interface FileRouteTypes {
     | '/auth/'
     | '/change-password/'
     | '/dashboard/'
+    | '/forgot-password/'
     | '/leagues/'
     | '/lineup/'
     | '/mail/'
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/change-password'
     | '/dashboard'
+    | '/forgot-password'
     | '/leagues'
     | '/lineup'
     | '/mail'
@@ -205,6 +216,7 @@ export interface FileRouteTypes {
     | '/auth/'
     | '/change-password/'
     | '/dashboard/'
+    | '/forgot-password/'
     | '/leagues/'
     | '/lineup/'
     | '/mail/'
@@ -224,6 +236,7 @@ export interface RootRouteChildren {
   AuthIndexRoute: typeof AuthIndexRoute
   ChangePasswordIndexRoute: typeof ChangePasswordIndexRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
+  ForgotPasswordIndexRoute: typeof ForgotPasswordIndexRoute
   LeaguesIndexRoute: typeof LeaguesIndexRoute
   LineupIndexRoute: typeof LineupIndexRoute
   MailIndexRoute: typeof MailIndexRoute
@@ -266,6 +279,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard/'
       preLoaderRoute: typeof DashboardIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password/': {
+      id: '/forgot-password/'
+      path: '/forgot-password'
+      fullPath: '/forgot-password/'
+      preLoaderRoute: typeof ForgotPasswordIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/leagues/': {
@@ -360,6 +380,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthIndexRoute: AuthIndexRoute,
   ChangePasswordIndexRoute: ChangePasswordIndexRoute,
   DashboardIndexRoute: DashboardIndexRoute,
+  ForgotPasswordIndexRoute: ForgotPasswordIndexRoute,
   LeaguesIndexRoute: LeaguesIndexRoute,
   LineupIndexRoute: LineupIndexRoute,
   MailIndexRoute: MailIndexRoute,

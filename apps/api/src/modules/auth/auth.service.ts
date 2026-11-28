@@ -4,6 +4,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -15,21 +17,26 @@ import {
   type AppLanguage,
   type AuthResponseDto,
   type AuthUserDto,
+  type ConfirmForgotPasswordInput,
   type ConfirmPasswordResetInput,
+  type ForgotPasswordRequestResponseDto,
   type LoginInput,
   type PasswordResetValidationDto,
   PROVISIONAL_GAME_CONFIG,
   type RegisterInput,
   type RegisterPendingResponseDto,
+  type RequestForgotPasswordInput,
   type ResendVerificationInput,
   type ThemeMode,
   type UserPreferencesDto,
   type VerifyEmailInput,
 } from '@dreamfive/shared';
+import type { Redis } from 'ioredis';
 
 import { API_ENV } from '../../config/app-config.module.js';
 import type { ApiEnv } from '../../config/env.schema.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { REDIS_CLIENT } from '../../redis/redis.module.js';
 import { MailService } from '../mail/mail.service.js';
 
 export const DEFAULT_USER_PREFERENCES: UserPreferencesDto = {
@@ -105,6 +112,25 @@ export function timingSafeHashMatch(rawCandidate: string, expectedHexDigest: str
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * Hashea códigos OTP de 6 dígitos con salt aleatoria por código para impedir
+ * tablas arcoíris sobre el espacio de 10^6 combinaciones.
+ */
+export function hashOtpCode(rawCode: string): string {
+  const salt = randomBytes(16).toString('hex');
+  return `${salt}:${sha256Hex(`${salt}:${rawCode}`)}`;
+}
+
+export function verifyOtpCode(rawCandidate: string, storedHash: string): boolean {
+  const separatorIdx = storedHash.indexOf(':');
+  if (separatorIdx === -1) {
+    return timingSafeHashMatch(rawCandidate, storedHash);
+  }
+  const salt = storedHash.slice(0, separatorIdx);
+  const expectedHex = storedHash.slice(separatorIdx + 1);
+  return timingSafeHashMatch(`${salt}:${rawCandidate}`, expectedHex);
+}
+
 export function generateSixDigitCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
@@ -157,14 +183,14 @@ export function toAuthUserDto(user: {
 export class AuthService {
   constructor(
     @Inject(API_ENV) private readonly env: ApiEnv,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
   ) {}
 
   private async generateUniqueTag(): Promise<string> {
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      const code = String(randomInt(1000, 9999));
-      const candidate = `#D5-${code}`;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const candidate = `#${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
       const exists = await this.prisma.client.userProfile.findUnique({
         where: { tag: candidate },
         select: { id: true },
@@ -173,7 +199,18 @@ export class AuthService {
         return candidate;
       }
     }
-    return `#D5-${randomBytes(3).toString('hex').toUpperCase()}`;
+    const start = randomInt(0, 1_000_000);
+    for (let offset = 0; offset < 1_000_000; offset += 1) {
+      const candidate = `#${String((start + offset) % 1_000_000).padStart(6, '0')}`;
+      const exists = await this.prisma.client.userProfile.findUnique({
+        where: { tag: candidate },
+        select: { id: true },
+      });
+      if (!exists) {
+        return candidate;
+      }
+    }
+    throw new ConflictException('No quedan etiquetas numéricas de 6 dígitos disponibles.');
   }
 
   private async issueSession(userId: string): Promise<string> {
@@ -243,7 +280,7 @@ export class AuthService {
           userId: createdUser.id,
           targetEmail: normalizedEmail,
           purpose: 'REGISTRATION',
-          codeHash: sha256Hex(code),
+          codeHash: hashOtpCode(code),
           expiresAt,
         },
       });
@@ -295,11 +332,26 @@ export class AuthService {
       orderBy: { createdAt: 'desc' },
     });
 
-    if (
-      !latestCode ||
-      latestCode.expiresAt.getTime() <= Date.now() ||
-      !timingSafeHashMatch(input.code.trim(), latestCode.codeHash)
-    ) {
+    if (!latestCode || latestCode.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('El código de 6 dígitos es incorrecto o ha caducado.');
+    }
+
+    if (!verifyOtpCode(input.code.trim(), latestCode.codeHash)) {
+      const updated = await this.prisma.client.emailVerificationCode.update({
+        where: { id: latestCode.id },
+        data: { failedAttempts: { increment: 1 } },
+        select: { failedAttempts: true },
+      });
+      if (updated.failedAttempts >= PROVISIONAL_GAME_CONFIG.auth.otpMaxFailedAttempts) {
+        await this.prisma.client.emailVerificationCode.update({
+          where: { id: latestCode.id },
+          data: { consumedAt: new Date() },
+        });
+        throw new HttpException(
+          'Has superado el máximo de intentos para este código. Solicita uno nuevo.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
       throw new BadRequestException('El código de 6 dígitos es incorrecto o ha caducado.');
     }
 
@@ -350,7 +402,7 @@ export class AuthService {
             userId: user.id,
             targetEmail: normalizedEmail,
             purpose: 'REGISTRATION',
-            codeHash: sha256Hex(code),
+            codeHash: hashOtpCode(code),
             expiresAt,
           },
         });
@@ -384,8 +436,43 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales incorrectas.');
     }
 
+    const nowMs = Date.now();
+    if (user.lockedUntil && user.lockedUntil.getTime() > nowMs) {
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((user.lockedUntil.getTime() - nowMs) / 60_000),
+      );
+      throw new HttpException(
+        `ACCOUNT_LOCKED: Demasiados intentos fallidos. Tu cuenta está bloqueada temporalmente (${String(remainingMinutes)} min). Espera o usa "¿Has olvidado tu contraseña?".`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const valid = await verifyPassword(input.password, user.passwordHash);
     if (!valid) {
+      const baseAttempts =
+        user.lockedUntil && user.lockedUntil.getTime() <= nowMs ? 0 : user.failedLoginAttempts;
+      const nextAttempts = baseAttempts + 1;
+      const reachedLimit = nextAttempts >= PROVISIONAL_GAME_CONFIG.auth.loginMaxFailedAttempts;
+      const nextLockedUntil = reachedLimit
+        ? new Date(nowMs + PROVISIONAL_GAME_CONFIG.auth.loginLockoutMinutes * 60_000)
+        : null;
+
+      await this.prisma.client.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginAttempts: nextAttempts,
+          lockedUntil: nextLockedUntil,
+        },
+      });
+
+      if (reachedLimit) {
+        throw new HttpException(
+          `ACCOUNT_LOCKED: Demasiados intentos fallidos. Tu cuenta ha sido bloqueada temporalmente durante ${String(PROVISIONAL_GAME_CONFIG.auth.loginLockoutMinutes)} minutos. Puedes esperar o usar "¿Has olvidado tu contraseña?".`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
       throw new UnauthorizedException('Credenciales incorrectas.');
     }
 
@@ -395,10 +482,268 @@ export class AuthService {
       );
     }
 
+    if (user.failedLoginAttempts > 0 || user.lockedUntil !== null) {
+      await this.prisma.client.user.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
+    }
+
     const accessToken = await this.issueSession(user.id);
     return {
       user: toAuthUserDto(user),
       accessToken,
+    };
+  }
+
+  private getPasswordResetRedisKeys(normalizedEmail: string) {
+    const emailHash = sha256Hex(normalizedEmail);
+    const prefix = `${this.env.QUEUE_PREFIX}:pwdreset`;
+    return {
+      cooldown: `${prefix}:cooldown:${emailHash}`,
+      hourly: `${prefix}:hourly:${emailHash}`,
+      lock: `${prefix}:lock:${emailHash}`,
+    };
+  }
+
+  async requestForgotPassword(
+    input: RequestForgotPasswordInput,
+  ): Promise<ForgotPasswordRequestResponseDto> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const keys = this.getPasswordResetRedisKeys(normalizedEmail);
+    const cooldownSeconds = PROVISIONAL_GAME_CONFIG.auth.passwordResetResendCooldownSeconds;
+    const maxPerHour = PROVISIONAL_GAME_CONFIG.auth.passwordResetMaxRequestsPerHour;
+
+    // Controles anti-abuso por correo (se aplican antes de buscar en BD para evitar enumeración de usuarios)
+    let redisCooldownSet = false;
+    try {
+      const lockTtl = await this.redis.ttl(keys.lock);
+      if (lockTtl > 0) {
+        const remainingMinutes = Math.max(1, Math.ceil(lockTtl / 60));
+        throw new HttpException(
+          `PASSWORD_RESET_LOCKED: Recuperación bloqueada temporalmente por seguridad (${String(remainingMinutes)} min) tras demasiados intentos fallidos.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const cooldownTtl = await this.redis.ttl(keys.cooldown);
+      if (cooldownTtl > 0) {
+        throw new HttpException(
+          `Espera ${String(cooldownTtl)} segundos antes de solicitar un nuevo código de recuperación.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const hourlyCount = await this.redis.incr(keys.hourly);
+      if (hourlyCount === 1) {
+        await this.redis.expire(keys.hourly, 3600);
+      }
+      if (hourlyCount > maxPerHour) {
+        throw new HttpException(
+          'Has alcanzado el máximo de solicitudes de recuperación por hora. Inténtalo más tarde.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      await this.redis.set(keys.cooldown, '1', 'EX', cooldownSeconds);
+      redisCooldownSet = true;
+    } catch (error: unknown) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      // Si Redis no estuviera accesible momentáneamente, continuamos con los límites en PostgreSQL.
+    }
+
+    const expiresAt = new Date(
+      Date.now() + PROVISIONAL_GAME_CONFIG.auth.passwordResetCodeTtlMinutes * 60_000,
+    );
+
+    const user = await this.prisma.client.user.findUnique({
+      where: { email: normalizedEmail },
+      include: { profile: true },
+    });
+
+    if (user?.profile && user.emailVerifiedAt) {
+      const code = generateSixDigitCode();
+      const now = new Date();
+      const createdCodeId = await this.prisma.client.$transaction(async (tx) => {
+        await tx.emailVerificationCode.updateMany({
+          where: { userId: user.id, purpose: 'PASSWORD_RESET', consumedAt: null },
+          data: { consumedAt: now },
+        });
+        const created = await tx.emailVerificationCode.create({
+          data: {
+            userId: user.id,
+            targetEmail: normalizedEmail,
+            purpose: 'PASSWORD_RESET',
+            codeHash: hashOtpCode(code),
+            expiresAt,
+          },
+          select: { id: true },
+        });
+        return created.id;
+      });
+
+      const prefs = parseUserPreferences(user.profile.preferencesJson);
+      try {
+        await this.mail.sendPasswordResetCodeEmail({
+          to: normalizedEmail,
+          username: user.profile.username,
+          code,
+          expiresAt,
+          language: prefs.language,
+        });
+      } catch (error) {
+        await this.prisma.client.emailVerificationCode
+          .update({
+            where: { id: createdCodeId },
+            data: { consumedAt: new Date() },
+          })
+          .catch(() => undefined);
+        if (redisCooldownSet) {
+          await this.redis.del(keys.cooldown).catch(() => undefined);
+        }
+        throw error;
+      }
+    }
+
+    // Respuesta idéntica exista o no el correo para evitar enumeración de cuentas.
+    return {
+      sent: true,
+      expiresAt: expiresAt.toISOString(),
+      cooldownSeconds,
+    };
+  }
+
+  async confirmForgotPassword(
+    input: ConfirmForgotPasswordInput,
+  ): Promise<{ readonly message: string }> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const candidateCode = input.code.trim();
+    const keys = this.getPasswordResetRedisKeys(normalizedEmail);
+    const invalidCodeMsg = 'El código de 6 dígitos es incorrecto o ha caducado.';
+
+    try {
+      const lockTtl = await this.redis.ttl(keys.lock);
+      if (lockTtl > 0) {
+        const remainingMinutes = Math.max(1, Math.ceil(lockTtl / 60));
+        throw new HttpException(
+          `PASSWORD_RESET_LOCKED: Demasiados intentos fallidos. Recuperación bloqueada temporalmente (${String(remainingMinutes)} min).`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    } catch (error: unknown) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+    }
+
+    const user = await this.prisma.client.user.findUnique({
+      where: { email: normalizedEmail },
+      include: { profile: true },
+    });
+
+    if (!user?.profile || !user.emailVerifiedAt) {
+      throw new BadRequestException(invalidCodeMsg);
+    }
+
+    const latestCode = await this.prisma.client.emailVerificationCode.findFirst({
+      where: {
+        userId: user.id,
+        purpose: 'PASSWORD_RESET',
+        targetEmail: normalizedEmail,
+        consumedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const now = new Date();
+    if (!latestCode) {
+      throw new BadRequestException(invalidCodeMsg);
+    }
+
+    if (latestCode.expiresAt.getTime() <= now.getTime()) {
+      await this.prisma.client.emailVerificationCode.update({
+        where: { id: latestCode.id },
+        data: { consumedAt: now },
+      });
+      throw new BadRequestException(invalidCodeMsg);
+    }
+
+    if (!verifyOtpCode(candidateCode, latestCode.codeHash)) {
+      const updated = await this.prisma.client.emailVerificationCode.update({
+        where: { id: latestCode.id },
+        data: { failedAttempts: { increment: 1 } },
+        select: { failedAttempts: true },
+      });
+
+      if (updated.failedAttempts >= PROVISIONAL_GAME_CONFIG.auth.otpMaxFailedAttempts) {
+        await this.prisma.client.emailVerificationCode.update({
+          where: { id: latestCode.id },
+          data: { consumedAt: new Date() },
+        });
+        await this.redis
+          .set(keys.lock, '1', 'EX', PROVISIONAL_GAME_CONFIG.auth.otpLockoutMinutes * 60)
+          .catch(() => undefined);
+
+        throw new HttpException(
+          `PASSWORD_RESET_LOCKED: Has superado el máximo de intentos permitidos. El código ha sido invalidado por seguridad y la recuperación queda bloqueada durante ${String(PROVISIONAL_GAME_CONFIG.auth.otpLockoutMinutes)} minutos.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      throw new BadRequestException(invalidCodeMsg);
+    }
+
+    const isSamePassword = await verifyPassword(input.newPassword, user.passwordHash);
+    if (isSamePassword) {
+      throw new BadRequestException('La nueva contraseña debe ser diferente a la actual.');
+    }
+
+    const newHash = await hashPassword(input.newPassword);
+    const consumedAt = new Date();
+
+    await this.prisma.client.$transaction(async (tx) => {
+      // Consumo atómico para bloquear condiciones de carrera / reutilización del código
+      const consumed = await tx.emailVerificationCode.updateMany({
+        where: { id: latestCode.id, consumedAt: null },
+        data: { consumedAt },
+      });
+      if (consumed.count !== 1) {
+        throw new BadRequestException(invalidCodeMsg);
+      }
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash: newHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+
+      await tx.emailVerificationCode.updateMany({
+        where: { userId: user.id, purpose: 'PASSWORD_RESET', consumedAt: null },
+        data: { consumedAt },
+      });
+
+      await tx.passwordResetToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt },
+      });
+
+      // Revocar todas las sesiones activas al restablecer la contraseña
+      await tx.userSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: consumedAt },
+      });
+    });
+
+    await this.redis.del(keys.lock, keys.cooldown).catch(() => undefined);
+
+    return {
+      message:
+        'Contraseña restablecida correctamente. Por seguridad, se han cerrado todas tus sesiones activas.',
     };
   }
 
@@ -452,13 +797,33 @@ export class AuthService {
     const newHash = await hashPassword(input.newPassword);
     const now = new Date();
     await this.prisma.client.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: { id: record.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) {
+        throw new BadRequestException(invalidTokenMsg);
+      }
+
       await tx.user.update({
         where: { id: userId },
-        data: { passwordHash: newHash },
+        data: {
+          passwordHash: newHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
       });
       await tx.passwordResetToken.updateMany({
         where: { userId, consumedAt: null },
         data: { consumedAt: now },
+      });
+      await tx.emailVerificationCode.updateMany({
+        where: { userId, purpose: 'PASSWORD_RESET', consumedAt: null },
+        data: { consumedAt: now },
+      });
+      await tx.userSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
       });
     });
 

@@ -219,8 +219,22 @@ export const PROVISIONAL_GAME_CONFIG = {
     emailVerificationCodeLength: 6,
     /** Minutos de validez de los códigos de verificación por correo. */
     emailVerificationTtlMinutes: 15,
-    /** Minutos de validez del enlace único para restablecer contraseña. */
+    /** Minutos de validez del enlace único para restablecer contraseña desde perfil. */
     passwordResetTtlMinutes: 30,
+    /** Minutos de validez del código OTP de 6 dígitos para recuperar contraseña. */
+    passwordResetCodeTtlMinutes: 10,
+    /** Segundos de espera mínimos entre reenvíos de código de recuperación por correo. */
+    passwordResetResendCooldownSeconds: 60,
+    /** Máximo de solicitudes de código de recuperación por correo en 1 hora. */
+    passwordResetMaxRequestsPerHour: 5,
+    /** Máximo de intentos fallidos sobre un código OTP de 6 dígitos antes de invalidarlo. */
+    otpMaxFailedAttempts: 5,
+    /** Minutos de bloqueo temporal del flujo OTP tras agotar intentos fallidos. */
+    otpLockoutMinutes: 15,
+    /** Máximo de intentos fallidos de inicio de sesión antes de bloquear temporalmente la cuenta. */
+    loginMaxFailedAttempts: 5,
+    /** Minutos de bloqueo temporal de la cuenta tras superar los intentos fallidos de login. */
+    loginLockoutMinutes: 15,
   },
 
   seasonReset: {

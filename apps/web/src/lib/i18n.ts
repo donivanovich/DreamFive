@@ -143,6 +143,33 @@ export const TRANSLATIONS = {
       unverifiedPrompt: 'Your account email is not verified yet. Enter your 6-digit code below.',
       demoTitle: 'Quick demo account',
       userRoleNote: 'Manager',
+      forgotPasswordBtn: 'Forgot your password?',
+    },
+    forgotPassword: {
+      pageTitle: 'Recover your password',
+      pageDesc:
+        'Enter your account email to receive a 6-digit security code via SMTP and set a new password.',
+      emailLabel: 'Account email',
+      emailPlaceholder: 'you@example.com',
+      sendCodeBtn: 'Send 6-digit code',
+      sendingCodeBtn: 'Sending code...',
+      resendInBtn: 'Resend in {seconds}s',
+      codeSentToast:
+        'If an active account matches that email, a 6-digit security code has been sent.',
+      codeSentBanner:
+        'Code requested. Check your inbox (and spam folder) and enter the 6 digits below.',
+      codeLabel: '6-digit security code',
+      newPasswordLabel: 'New password',
+      confirmPasswordLabel: 'Confirm new password',
+      mismatchError: 'Passwords do not match.',
+      submitBtn: 'Verify code & reset password',
+      submittingBtn: 'Resetting password...',
+      successTitle: 'Password reset cleanly',
+      successDesc:
+        'Your password has been updated and all active sessions have been signed out for security.',
+      backToLoginBtn: 'Back to sign in',
+      securityNote:
+        'Security notice: codes expire after 10 minutes, are invalidated after 5 failed attempts, and must never be shared with anyone.',
     },
     changePassword: {
       pageTitle: 'Reset Password',
@@ -327,10 +354,10 @@ export const TRANSLATIONS = {
       creatingBtn: 'Creating universe...',
       createConfirmBtn: 'Create league',
       inviteModalTitle: 'Invite manager',
-      inviteModalDesc: 'Search by username or enter an exact manager tag (#D5-XXXX).',
-      searchUserLabel: 'Search registered manager',
-      searchUserPlaceholder: 'Search by handle or tag (e.g. maria or D5-)',
-      exactTagLabel: 'Exact manager tag',
+      inviteModalDesc:
+        'Enter the manager exact 6-digit tag (#XXXXXX). Invitations work by tag only, never by alias.',
+      exactTagLabel: 'Manager tag (#XXXXXX)',
+      exactTagHint: '6 digits only (e.g. #731000).',
       sendInviteBtn: 'Send invitation',
       sendingBtn: 'Sending...',
       selectLeagueBtn: 'Select league',
@@ -862,6 +889,33 @@ export const TRANSLATIONS = {
       unverifiedPrompt: 'Tu correo aún no está verificado. Introduce tu código de 6 dígitos.',
       demoTitle: 'Cuenta demo rápida',
       userRoleNote: 'Mánager',
+      forgotPasswordBtn: '¿Has olvidado tu contraseña?',
+    },
+    forgotPassword: {
+      pageTitle: 'Recuperar contraseña',
+      pageDesc:
+        'Introduce tu correo electrónico para recibir un código de seguridad de 6 dígitos por SMTP y establecer una nueva contraseña.',
+      emailLabel: 'Correo electrónico de la cuenta',
+      emailPlaceholder: 'tu.correo@ejemplo.com',
+      sendCodeBtn: 'Enviar código de 6 dígitos',
+      sendingCodeBtn: 'Enviando código...',
+      resendInBtn: 'Reenviar en {seconds}s',
+      codeSentToast:
+        'Si existe una cuenta verificada con ese correo, te hemos enviado un código de 6 dígitos.',
+      codeSentBanner:
+        'Código solicitado. Revisa tu bandeja de entrada (o spam) e introduce los 6 dígitos abajo.',
+      codeLabel: 'Código de seguridad (6 dígitos)',
+      newPasswordLabel: 'Nueva contraseña',
+      confirmPasswordLabel: 'Confirmar nueva contraseña',
+      mismatchError: 'Las contraseñas no coinciden.',
+      submitBtn: 'Verificar código y cambiar contraseña',
+      submittingBtn: 'Actualizando contraseña...',
+      successTitle: 'Contraseña restablecida',
+      successDesc:
+        'Tu contraseña se ha actualizado correctamente y por seguridad se han cerrado todas tus sesiones activas.',
+      backToLoginBtn: 'Volver a iniciar sesión',
+      securityNote:
+        'Seguridad: el código caduca en 10 minutos, se invalida tras 5 intentos fallidos y nunca debes compartirlo con nadie.',
     },
     changePassword: {
       pageTitle: 'Cambiar contraseña',
@@ -1047,10 +1101,10 @@ export const TRANSLATIONS = {
       creatingBtn: 'Creando universo...',
       createConfirmBtn: 'Crear liga',
       inviteModalTitle: 'Invitar mánager',
-      inviteModalDesc: 'Busca por nombre o introduce directamente su etiqueta única (#D5-XXXX).',
-      searchUserLabel: 'Buscar usuario registrado',
-      searchUserPlaceholder: 'Buscar por alias o etiqueta (ej. maria o D5-)',
-      exactTagLabel: 'Etiqueta exacta',
+      inviteModalDesc:
+        'Introduce la etiqueta exacta de 6 números del mánager (#XXXXXX). Solo se puede invitar por etiqueta, no por alias.',
+      exactTagLabel: 'Etiqueta de mánager (#XXXXXX)',
+      exactTagHint: 'Únicamente 6 números (ej. #731000).',
       sendInviteBtn: 'Enviar invitación',
       sendingBtn: 'Enviando...',
       selectLeagueBtn: 'Seleccionar liga',

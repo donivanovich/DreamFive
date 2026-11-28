@@ -31,10 +31,11 @@ import { PrismaService } from '../../database/prisma.service.js';
 import {
   deriveInitials,
   generateSixDigitCode,
+  hashOtpCode,
   parseUserPreferences,
   sha256Hex,
-  timingSafeHashMatch,
   toAuthUserDto,
+  verifyOtpCode,
 } from '../auth/auth.service.js';
 import { MailService } from '../mail/mail.service.js';
 
@@ -191,7 +192,7 @@ export class UsersService {
           userId,
           targetEmail: nextEmail,
           purpose: 'EMAIL_CHANGE',
-          codeHash: sha256Hex(code),
+          codeHash: hashOtpCode(code),
           expiresAt,
         },
       });
@@ -250,11 +251,25 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    if (
-      !latestCode ||
-      latestCode.expiresAt.getTime() <= Date.now() ||
-      !timingSafeHashMatch(input.code.trim(), latestCode.codeHash)
-    ) {
+    if (!latestCode || latestCode.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('El código de 6 dígitos es incorrecto o ha caducado.');
+    }
+
+    if (!verifyOtpCode(input.code.trim(), latestCode.codeHash)) {
+      const updated = await this.prisma.client.emailVerificationCode.update({
+        where: { id: latestCode.id },
+        data: { failedAttempts: { increment: 1 } },
+        select: { failedAttempts: true },
+      });
+      if (updated.failedAttempts >= PROVISIONAL_GAME_CONFIG.auth.otpMaxFailedAttempts) {
+        await this.prisma.client.emailVerificationCode.update({
+          where: { id: latestCode.id },
+          data: { consumedAt: new Date() },
+        });
+        throw new BadRequestException(
+          'Has superado el máximo de intentos permitidos. Solicita un nuevo código de 6 dígitos.',
+        );
+      }
       throw new BadRequestException('El código de 6 dígitos es incorrecto o ha caducado.');
     }
 
@@ -420,28 +435,28 @@ export class UsersService {
     }[]
   > {
     const clean = query.trim();
-    if (clean.length < 2) {
+    const normalized = clean.startsWith('#') ? clean : `#${clean}`;
+    // Por privacidad y reglas de invitación, solo se permite búsqueda por etiqueta exacta #XXXXXX (nunca por alias).
+    if (!/^#\d{6}$/.test(normalized)) {
       return [];
     }
 
-    const profiles = await this.prisma.client.userProfile.findMany({
-      where: {
-        OR: [
-          { tag: { contains: clean, mode: 'insensitive' } },
-          { username: { contains: clean, mode: 'insensitive' } },
-        ],
-      },
-      take: 10,
-      orderBy: { username: 'asc' },
+    const profile = await this.prisma.client.userProfile.findUnique({
+      where: { tag: normalized },
     });
+    if (!profile) {
+      return [];
+    }
 
-    return profiles.map((p) => ({
-      id: p.userId,
-      username: p.username,
-      tag: p.tag,
-      initials: p.initials,
-      avatarUrl: p.avatarUrl ?? null,
-    }));
+    return [
+      {
+        id: profile.userId,
+        username: profile.username,
+        tag: profile.tag,
+        initials: profile.initials,
+        avatarUrl: profile.avatarUrl ?? null,
+      },
+    ];
   }
 
   async getDeletionContext(userId: string): Promise<AccountDeletionContextDto> {
