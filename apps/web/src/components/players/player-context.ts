@@ -28,7 +28,7 @@ export interface PlayerContextTriggerProps {
   readonly onContextMenu: (e: ReactMouseEvent<HTMLElement>) => void;
   readonly onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
   readonly onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
-  readonly onPointerUp: () => void;
+  readonly onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
   readonly onPointerCancel: () => void;
   readonly onClickCapture: (e: ReactMouseEvent<HTMLElement>) => void;
 }

@@ -112,17 +112,62 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
     return val > 0 && text !== '0' ? `+${text}` : text;
   };
 
+  const headerContent =
+    detailQuery.data && uiPlayer ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 pr-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <PlayerAvatar
+            initials={uiPlayer.initials}
+            name={uiPlayer.name}
+            seed={uiPlayer.id}
+            teamCode={uiPlayer.teamAbbr}
+            size="lg"
+            highlight
+          />
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-lg font-bold tracking-wider break-words text-foreground uppercase sm:text-xl">
+                {uiPlayer.name}
+              </h3>
+              <PositionBadge position={uiPlayer.position} />
+              <RoleBadge role={uiPlayer.role} />
+              <AvailabilityBadge status={uiPlayer.status} />
+              {detailQuery.data.player.isRetired ? (
+                <Badge variant="outline">{t.playerUi.retiredBadge}</Badge>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+              <TeamLogo code={uiPlayer.teamAbbr} name={uiPlayer.teamName} size="sm" />
+              <span>
+                {uiPlayer.teamName} ({uiPlayer.teamAbbr}) · {String(uiPlayer.age)}{' '}
+                {t.common.yearsOld}
+              </span>
+              {uiPlayer.statusNote ? (
+                <span className="text-xs text-muted-foreground">
+                  · {localizeDisciplineReason(uiPlayer.statusNote, language)}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 sm:flex-col sm:items-end sm:gap-0.5">
+          <p className="font-display text-2xl leading-none font-bold text-foreground tabular-nums">
+            {formatMillions(uiPlayer.priceMillions)}
+          </p>
+          <TrendDeltaBadge delta={uiPlayer.priceDeltaMillions} />
+        </div>
+      </div>
+    ) : undefined;
+
   return (
     <ModalDialog
       open={playerId !== null}
       onClose={onClose}
       contentClassName="max-w-6xl"
       title={uiPlayer ? uiPlayer.name : t.playerUi.detailModalTitle}
-      description={
-        uiPlayer
-          ? `${uiPlayer.teamName} (${uiPlayer.teamAbbr}) · ${String(uiPlayer.age)} ${t.common.yearsOld}`
-          : t.playerUi.loadingDetail
-      }
+      description={uiPlayer ? undefined : t.playerUi.loadingDetail}
+      headerContent={headerContent}
     >
       <div className="mb-3 grid gap-2.5 rounded-lg border border-border bg-surface-deep/75 p-2.5 sm:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -184,44 +229,9 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
       ) : detailQuery.isError ? (
         <p className="py-4 text-sm text-muted-foreground">{t.common.loadErrorDesc}</p>
       ) : detailQuery.data && uiPlayer ? (
-        <div className="max-h-[70vh] min-w-0 space-y-3.5 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-deep/80 px-3.5 py-3">
-              <div className="flex items-center gap-3">
-                <PlayerAvatar
-                  initials={uiPlayer.initials}
-                  name={uiPlayer.name}
-                  seed={uiPlayer.id}
-                  teamCode={uiPlayer.teamAbbr}
-                  size="lg"
-                  highlight
-                />
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TeamLogo code={uiPlayer.teamAbbr} name={uiPlayer.teamName} size="sm" />
-                    <PositionBadge position={uiPlayer.position} />
-                    <RoleBadge role={uiPlayer.role} />
-                    <AvailabilityBadge status={uiPlayer.status} />
-                    {detailQuery.data.player.isRetired ? (
-                      <Badge variant="outline">{t.playerUi.retiredBadge}</Badge>
-                    ) : null}
-                  </div>
-                  {uiPlayer.statusNote ? (
-                    <p className="text-xs text-muted-foreground">
-                      {localizeDisciplineReason(uiPlayer.statusNote, language)}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="font-display text-2xl font-bold text-foreground tabular-nums">
-                  {formatMillions(uiPlayer.priceMillions)}
-                </p>
-                <TrendDeltaBadge delta={uiPlayer.priceDeltaMillions} />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 items-center gap-2 rounded-lg border border-border bg-surface-deep/65 px-3 py-2.5 text-center text-xs sm:grid-cols-4">
+        <div className="max-h-[72vh] min-w-0 space-y-3.5 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid grid-cols-2 content-center items-center gap-2 rounded-lg border border-border bg-surface-deep/65 px-3 py-3 text-center text-xs sm:grid-cols-4">
               <div>
                 <p className="text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
                   OVR
@@ -256,29 +266,29 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
                 </p>
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
-            {(
-              [
-                [t.playerUi.attrOffense, detailQuery.data.player.offense],
-                [t.playerUi.attrDefense, detailQuery.data.player.defense],
-                [t.playerUi.attrPlaymaking, detailQuery.data.player.playmaking],
-                [t.playerUi.attrRebounding, detailQuery.data.player.rebounding],
-                [t.playerUi.attrAthleticism, detailQuery.data.player.athleticism],
-                [t.playerUi.attrIq, detailQuery.data.player.iq],
-              ] as const
-            ).map(([label, val]) => (
-              <div
-                key={label}
-                className="flex items-center justify-between rounded-md border border-border/80 bg-surface-deep/55 px-3 py-1.5"
-              >
-                <span className="text-muted-foreground">{label}</span>
-                <span className="font-display text-sm font-bold text-foreground tabular-nums">
-                  {val}
-                </span>
-              </div>
-            ))}
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              {(
+                [
+                  [t.playerUi.attrOffense, detailQuery.data.player.offense],
+                  [t.playerUi.attrDefense, detailQuery.data.player.defense],
+                  [t.playerUi.attrPlaymaking, detailQuery.data.player.playmaking],
+                  [t.playerUi.attrRebounding, detailQuery.data.player.rebounding],
+                  [t.playerUi.attrAthleticism, detailQuery.data.player.athleticism],
+                  [t.playerUi.attrIq, detailQuery.data.player.iq],
+                ] as const
+              ).map(([label, val]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between rounded-md border border-border/80 bg-surface-deep/55 px-3 py-2"
+                >
+                  <span className="truncate text-muted-foreground">{label}</span>
+                  <span className="font-display text-sm font-bold text-foreground tabular-nums">
+                    {val}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
@@ -347,7 +357,7 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
                 {t.playerUi.noGamesYet}
               </p>
             ) : (
-              <div className="dreamfive-table-scroll max-h-[42vh] overflow-y-auto rounded-lg border border-border">
+              <div className="dreamfive-table-scroll max-h-[48vh] overflow-y-auto rounded-lg border border-border">
                 <table className="w-full min-w-[820px] border-collapse text-left text-xs">
                   <thead className="sticky top-0 z-10 bg-surface-deep text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
                     <tr className="border-b border-border">

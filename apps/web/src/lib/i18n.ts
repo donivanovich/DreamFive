@@ -97,7 +97,7 @@ export const TRANSLATIONS = {
       languageLabel: 'Language',
       langEn: 'English',
       langEs: 'Spanish',
-      rightClickHint: 'Tip: Right-click or long-press outside cards to customize colors.',
+      rightClickHint: 'Tip: Right-click or tap outside cards to customize colors.',
       updatedToast: 'Appearance saved.',
       colors: {
         orange: 'Orange',
@@ -414,7 +414,7 @@ export const TRANSLATIONS = {
       saveErrTitle: 'Could not save starting five',
       saveErrFallback: 'Could not save lineup.',
       selectedTitle: 'Selected starting five · {teamName}',
-      contextHint: 'Right-click or long-press to open player menu',
+      contextHint: 'Right-click or tap to open player menu',
       emptySlot: 'Select a player for {pos}',
       incompleteToast: 'All 5 starting positions must be filled before saving.',
     },
@@ -845,8 +845,7 @@ export const TRANSLATIONS = {
       languageLabel: 'Idioma',
       langEn: 'Inglés',
       langEs: 'Español',
-      rightClickHint:
-        'Truco: Haz clic derecho o mantén pulsado fuera de las tarjetas para cambiar colores.',
+      rightClickHint: 'Truco: Haz clic derecho o toca fuera de las tarjetas para cambiar colores.',
       updatedToast: 'Aspecto guardado.',
       colors: {
         orange: 'Naranja',
@@ -1166,7 +1165,7 @@ export const TRANSLATIONS = {
       saveErrTitle: 'No se pudo guardar el quinteto',
       saveErrFallback: 'No se pudo guardar la alineación.',
       selectedTitle: 'Quinteto seleccionado · {teamName}',
-      contextHint: 'Clic derecho o mantén pulsado para abrir el menú del jugador',
+      contextHint: 'Clic derecho o toca para abrir el menú del jugador',
       emptySlot: 'Selecciona un jugador para {pos}',
       incompleteToast: 'Debes seleccionar los 5 jugadores titulares antes de guardar.',
     },

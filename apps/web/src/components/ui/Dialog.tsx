@@ -6,6 +6,7 @@ export interface ModalDialogProps {
   readonly onClose: () => void;
   readonly title: string;
   readonly description?: string | undefined;
+  readonly headerContent?: ReactNode | undefined;
   readonly contentClassName?: string | undefined;
   readonly children: ReactNode;
 }
@@ -15,6 +16,7 @@ export function ModalDialog({
   onClose,
   title,
   description,
+  headerContent,
   contentClassName,
   children,
 }: ModalDialogProps) {
@@ -79,14 +81,18 @@ export function ModalDialog({
         className={`w-full ${contentClassName ?? 'max-w-md'} max-h-[calc(100vh-1.5rem)] min-w-0 overflow-hidden overscroll-contain rounded-lg border border-border bg-card p-4 shadow-2xl outline-none sm:p-6`}
       >
         <div className="flex items-start justify-between gap-3 sm:gap-4">
-          <div className="min-w-0">
-            <h3 className="font-display text-lg font-bold tracking-wider break-words text-foreground uppercase sm:text-xl">
-              {title}
-            </h3>
-            {description ? (
-              <p className="mt-1 text-sm break-words text-muted-foreground">{description}</p>
-            ) : null}
-          </div>
+          {headerContent ? (
+            <div className="min-w-0 flex-1">{headerContent}</div>
+          ) : (
+            <div className="min-w-0">
+              <h3 className="font-display text-lg font-bold tracking-wider break-words text-foreground uppercase sm:text-xl">
+                {title}
+              </h3>
+              {description ? (
+                <p className="mt-1 text-sm break-words text-muted-foreground">{description}</p>
+              ) : null}
+            </div>
+          )}
           <button
             type="button"
             onClick={onClose}

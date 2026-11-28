@@ -33,8 +33,8 @@ interface PlayerContextMenuState {
   readonly y: number;
 }
 
-const LONG_PRESS_MS = 420;
-const MOVE_CANCEL_PX = 8;
+const MOVE_CANCEL_PX = 10;
+const SYNTHETIC_CLICK_SUPPRESS_MS = 450;
 
 const POSITION_TO_LINEUP_KEY: Record<
   Position,
@@ -59,15 +59,15 @@ export function PlayerContextMenuProvider({ children }: { readonly children: Rea
   const [isSettingStarter, setIsSettingStarter] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
-  const suppressNextClickRef = useRef(false);
+  const menuOpenRef = useRef(false);
+  const pointerStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const lastTouchOpenAtRef = useRef(0);
 
-  const clearLongPress = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
+  useEffect(() => {
+    menuOpenRef.current = menu !== null;
+  }, [menu]);
+
+  const clearTouchTap = useCallback(() => {
     pointerStartRef.current = null;
   }, []);
 
@@ -101,49 +101,68 @@ export function PlayerContextMenuProvider({ children }: { readonly children: Rea
       onContextMenu: (e) => {
         e.preventDefault();
         e.stopPropagation();
-        clearLongPress();
+        clearTouchTap();
         openPlayerMenu(target, e.clientX, e.clientY);
       },
       onPointerDown: (e) => {
         if (e.pointerType !== 'touch' && e.pointerType !== 'pen') {
           return;
         }
-        clearLongPress();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        pointerStartRef.current = { x: startX, y: startY };
-        longPressTimerRef.current = setTimeout(() => {
-          suppressNextClickRef.current = true;
-          openPlayerMenu(target, startX, startY);
-          longPressTimerRef.current = null;
-          pointerStartRef.current = null;
-        }, LONG_PRESS_MS);
-      },
-      onPointerMove: (e) => {
-        if (!pointerStartRef.current) {
+        if (menuOpenRef.current) {
           return;
         }
-        const dx = Math.abs(e.clientX - pointerStartRef.current.x);
-        const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+        // Respetamos botones primarios (p. ej. seleccionar titular o traspaso) y controles interactivos internos.
+        if (e.currentTarget.tagName === 'BUTTON') {
+          return;
+        }
+        const targetEl = e.target instanceof Element ? e.target : null;
+        if (targetEl && targetEl !== e.currentTarget) {
+          const interactiveAncestor = targetEl.closest('button, a, input, select, textarea, label');
+          if (interactiveAncestor && e.currentTarget.contains(interactiveAncestor)) {
+            return;
+          }
+        }
+        pointerStartRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      },
+      onPointerMove: (e) => {
+        const start = pointerStartRef.current;
+        if (start?.pointerId !== e.pointerId) {
+          return;
+        }
+        const dx = Math.abs(e.clientX - start.x);
+        const dy = Math.abs(e.clientY - start.y);
         if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
-          clearLongPress();
+          clearTouchTap();
         }
       },
-      onPointerUp: () => {
-        clearLongPress();
+      onPointerUp: (e) => {
+        const start = pointerStartRef.current;
+        if (start?.pointerId !== e.pointerId) {
+          return;
+        }
+        clearTouchTap();
+        const dx = Math.abs(e.clientX - start.x);
+        const dy = Math.abs(e.clientY - start.y);
+        if (dx <= MOVE_CANCEL_PX && dy <= MOVE_CANCEL_PX) {
+          lastTouchOpenAtRef.current = Date.now();
+          openPlayerMenu(target, e.clientX, e.clientY);
+        }
       },
       onPointerCancel: () => {
-        clearLongPress();
+        clearTouchTap();
       },
       onClickCapture: (e) => {
-        if (suppressNextClickRef.current) {
-          suppressNextClickRef.current = false;
+        if (
+          lastTouchOpenAtRef.current > 0 &&
+          Date.now() - lastTouchOpenAtRef.current < SYNTHETIC_CLICK_SUPPRESS_MS
+        ) {
+          lastTouchOpenAtRef.current = 0;
           e.preventDefault();
           e.stopPropagation();
         }
       },
     }),
-    [clearLongPress, openPlayerMenu],
+    [clearTouchTap, openPlayerMenu],
   );
 
   useEffect(() => {
@@ -175,9 +194,9 @@ export function PlayerContextMenuProvider({ children }: { readonly children: Rea
 
   useEffect(() => {
     return () => {
-      clearLongPress();
+      clearTouchTap();
     };
-  }, [clearLongPress]);
+  }, [clearTouchTap]);
 
   const handleSetStarter = useCallback(async () => {
     const pos = menu?.target.position;

@@ -7,7 +7,6 @@ import {
   useState,
 } from 'react';
 
-const LONG_PRESS_MS = 420;
 const MOVE_CANCEL_PX = 10;
 
 export interface MenuPosition {
@@ -40,14 +39,18 @@ function clampMenuPosition(clientX: number, clientY: number): MenuPosition {
 
 export function useAppearanceBackgroundHandlers() {
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerStartRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const menuOpenRef = useRef(false);
+  const pointerStartRef = useRef<{
+    readonly x: number;
+    readonly y: number;
+    readonly pointerId: number;
+  } | null>(null);
 
-  const clearLongPress = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
+  useEffect(() => {
+    menuOpenRef.current = menuPos !== null;
+  }, [menuPos]);
+
+  const clearTouchTap = useCallback(() => {
     pointerStartRef.current = null;
   }, []);
 
@@ -61,52 +64,62 @@ export function useAppearanceBackgroundHandlers() {
         return;
       }
       event.preventDefault();
-      clearLongPress();
+      clearTouchTap();
       setMenuPos(clampMenuPosition(event.clientX, event.clientY));
     },
-    [clearLongPress],
+    [clearTouchTap],
   );
 
-  const onPointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (event.pointerType !== 'touch' && event.pointerType !== 'pen') {
-        return;
-      }
-      if (shouldIgnoreTarget(event.target)) {
-        return;
-      }
-      clearLongPress();
-      const startX = event.clientX;
-      const startY = event.clientY;
-      pointerStartRef.current = { x: startX, y: startY };
-      longPressTimerRef.current = setTimeout(() => {
-        setMenuPos(clampMenuPosition(startX, startY));
-        longPressTimerRef.current = null;
-        pointerStartRef.current = null;
-      }, LONG_PRESS_MS);
-    },
-    [clearLongPress],
-  );
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') {
+      return;
+    }
+    if (menuOpenRef.current || shouldIgnoreTarget(event.target)) {
+      return;
+    }
+    pointerStartRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+    };
+  }, []);
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
-      if (!pointerStartRef.current) {
+      const start = pointerStartRef.current;
+      if (start?.pointerId !== event.pointerId) {
         return;
       }
-      const dx = Math.abs(event.clientX - pointerStartRef.current.x);
-      const dy = Math.abs(event.clientY - pointerStartRef.current.y);
+      const dx = Math.abs(event.clientX - start.x);
+      const dy = Math.abs(event.clientY - start.y);
       if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
-        clearLongPress();
+        clearTouchTap();
       }
     },
-    [clearLongPress],
+    [clearTouchTap],
+  );
+
+  const onPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const start = pointerStartRef.current;
+      if (start?.pointerId !== event.pointerId) {
+        return;
+      }
+      clearTouchTap();
+      const dx = Math.abs(event.clientX - start.x);
+      const dy = Math.abs(event.clientY - start.y);
+      if (dx <= MOVE_CANCEL_PX && dy <= MOVE_CANCEL_PX) {
+        setMenuPos(clampMenuPosition(event.clientX, event.clientY));
+      }
+    },
+    [clearTouchTap],
   );
 
   useEffect(() => {
     return () => {
-      clearLongPress();
+      clearTouchTap();
     };
-  }, [clearLongPress]);
+  }, [clearTouchTap]);
 
   return {
     menuPos,
@@ -115,8 +128,8 @@ export function useAppearanceBackgroundHandlers() {
       onContextMenu,
       onPointerDown,
       onPointerMove,
-      onPointerUp: clearLongPress,
-      onPointerCancel: clearLongPress,
+      onPointerUp,
+      onPointerCancel: clearTouchTap,
     },
   };
 }
