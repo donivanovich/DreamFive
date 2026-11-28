@@ -478,44 +478,45 @@ jobs:
           }
 
           # 1. Descargar imágenes nuevas antes de tocar ningún servicio activo
-          docker compose -f "${COMPOSE_FILE}" --profile ops pull migrate
-          docker compose -f "${COMPOSE_FILE}" pull api worker web gateway
+          docker compose -f "${COMPOSE_FILE}" --profile ops pull migrate </dev/null
+          docker compose -f "${COMPOSE_FILE}" pull api worker web gateway </dev/null
 
           # 2. Asegurar postgres y redis activos SIN recrearlos si ya funcionan
-          docker compose -f "${COMPOSE_FILE}" up -d --no-recreate postgres redis
+          docker compose -f "${COMPOSE_FILE}" up -d --no-recreate postgres redis </dev/null
           wait_containers_healthy postgres redis
 
           # 3. Ejecutar migraciones antes de actualizar api, worker, web y gateway
-          if ! docker compose -f "${COMPOSE_FILE}" --profile ops run --rm migrate; then
+          #    (-T y </dev/null evitan que `docker compose run` consuma el stdin de `bash -s`)
+          if ! docker compose -f "${COMPOSE_FILE}" --profile ops run --rm -T migrate </dev/null; then
             echo "Fallo al aplicar migraciones Prisma para ${TARGET_TAG}. Los servicios activos no fueron reiniciados." >&2
             restore_configs
             exit 1
           fi
 
           # 4. Actualizar solo los servicios de aplicación y gateway sin interrumpir BD ni Redis
-          docker compose -f "${COMPOSE_FILE}" up -d --no-deps --remove-orphans api worker web gateway
+          docker compose -f "${COMPOSE_FILE}" up -d --no-deps --remove-orphans api worker web gateway </dev/null
 
           # 5. Verificación real: estado healthy de gateway, api, worker y web + probes HTTP por el gateway
           if wait_containers_healthy api worker web gateway && verify_http_endpoints; then
             printf '%s\n' "${TARGET_TAG}" > .deploy_current_tag
             rm -f .docker-compose.prod.yml.bak infrastructure/nginx/.default.conf.bak
-            docker image prune -f --filter "until=168h" >/dev/null 2>&1 || true
-            docker compose -f "${COMPOSE_FILE}" ps
+            docker image prune -f --filter "until=168h" </dev/null >/dev/null 2>&1 || true
+            docker compose -f "${COMPOSE_FILE}" ps </dev/null
             echo "Despliegue en Raspberry Pi 5 verificado correctamente (${TARGET_TAG})."
             exit 0
           fi
 
           # 6. Estrategia de recuperación automática (rollback)
           echo "ERROR: La verificación de salud falló para ${TARGET_TAG}." >&2
-          docker compose -f "${COMPOSE_FILE}" ps >&2 || true
-          docker compose -f "${COMPOSE_FILE}" logs --tail=40 gateway api worker web >&2 || true
+          docker compose -f "${COMPOSE_FILE}" ps </dev/null >&2 || true
+          docker compose -f "${COMPOSE_FILE}" logs --tail=40 gateway api worker web </dev/null >&2 || true
 
           restore_configs
 
           if [ -n "${PREV_TAG}" ] && [ "${PREV_TAG}" != "${TARGET_TAG}" ]; then
             echo "Iniciando rollback automático hacia ${PREV_TAG}..." >&2
             export IMAGE_TAG="${PREV_TAG}"
-            docker compose -f "${COMPOSE_FILE}" up -d --no-deps api worker web gateway
+            docker compose -f "${COMPOSE_FILE}" up -d --no-deps api worker web gateway </dev/null
             if wait_containers_healthy api worker web gateway && verify_http_endpoints; then
               echo "Rollback hacia ${PREV_TAG} completado y verificado." >&2
             else
