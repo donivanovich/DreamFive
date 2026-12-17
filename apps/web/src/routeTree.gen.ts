@@ -10,8 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AnalyticsIndexRouteImport } from './routes/analytics/index'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as ChangePasswordIndexRouteImport } from './routes/change-password/index'
+import { Route as ChatIndexRouteImport } from './routes/chat/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
 import { Route as ForgotPasswordIndexRouteImport } from './routes/forgot-password/index'
 import { Route as LeaguesIndexRouteImport } from './routes/leagues/index'
@@ -32,6 +34,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AnalyticsIndexRoute = AnalyticsIndexRouteImport.update({
+  id: '/analytics/',
+  path: '/analytics/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthIndexRoute = AuthIndexRouteImport.update({
   id: '/auth/',
   path: '/auth/',
@@ -40,6 +47,11 @@ const AuthIndexRoute = AuthIndexRouteImport.update({
 const ChangePasswordIndexRoute = ChangePasswordIndexRouteImport.update({
   id: '/change-password/',
   path: '/change-password/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatIndexRoute = ChatIndexRouteImport.update({
+  id: '/chat/',
+  path: '/chat/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
@@ -115,8 +127,10 @@ const TransfersIndexRoute = TransfersIndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/analytics/': typeof AnalyticsIndexRoute
   '/auth/': typeof AuthIndexRoute
   '/change-password/': typeof ChangePasswordIndexRoute
+  '/chat/': typeof ChatIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/forgot-password/': typeof ForgotPasswordIndexRoute
   '/leagues/': typeof LeaguesIndexRoute
@@ -134,8 +148,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/analytics': typeof AnalyticsIndexRoute
   '/auth': typeof AuthIndexRoute
   '/change-password': typeof ChangePasswordIndexRoute
+  '/chat': typeof ChatIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/forgot-password': typeof ForgotPasswordIndexRoute
   '/leagues': typeof LeaguesIndexRoute
@@ -154,8 +170,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/analytics/': typeof AnalyticsIndexRoute
   '/auth/': typeof AuthIndexRoute
   '/change-password/': typeof ChangePasswordIndexRoute
+  '/chat/': typeof ChatIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/forgot-password/': typeof ForgotPasswordIndexRoute
   '/leagues/': typeof LeaguesIndexRoute
@@ -175,8 +193,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/analytics/'
     | '/auth/'
     | '/change-password/'
+    | '/chat/'
     | '/dashboard/'
     | '/forgot-password/'
     | '/leagues/'
@@ -194,8 +214,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/analytics'
     | '/auth'
     | '/change-password'
+    | '/chat'
     | '/dashboard'
     | '/forgot-password'
     | '/leagues'
@@ -213,8 +235,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/analytics/'
     | '/auth/'
     | '/change-password/'
+    | '/chat/'
     | '/dashboard/'
     | '/forgot-password/'
     | '/leagues/'
@@ -233,8 +257,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AnalyticsIndexRoute: typeof AnalyticsIndexRoute
   AuthIndexRoute: typeof AuthIndexRoute
   ChangePasswordIndexRoute: typeof ChangePasswordIndexRoute
+  ChatIndexRoute: typeof ChatIndexRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
   ForgotPasswordIndexRoute: typeof ForgotPasswordIndexRoute
   LeaguesIndexRoute: typeof LeaguesIndexRoute
@@ -260,6 +286,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/analytics/': {
+      id: '/analytics/'
+      path: '/analytics'
+      fullPath: '/analytics/'
+      preLoaderRoute: typeof AnalyticsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/': {
       id: '/auth/'
       path: '/auth'
@@ -272,6 +305,13 @@ declare module '@tanstack/react-router' {
       path: '/change-password'
       fullPath: '/change-password/'
       preLoaderRoute: typeof ChangePasswordIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat/': {
+      id: '/chat/'
+      path: '/chat'
+      fullPath: '/chat/'
+      preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard/': {
@@ -377,8 +417,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AnalyticsIndexRoute: AnalyticsIndexRoute,
   AuthIndexRoute: AuthIndexRoute,
   ChangePasswordIndexRoute: ChangePasswordIndexRoute,
+  ChatIndexRoute: ChatIndexRoute,
   DashboardIndexRoute: DashboardIndexRoute,
   ForgotPasswordIndexRoute: ForgotPasswordIndexRoute,
   LeaguesIndexRoute: LeaguesIndexRoute,

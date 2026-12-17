@@ -67,6 +67,7 @@ export const TRANSFER_STATUSES = [
   'REJECTED',
   'CANCELLED',
   'EXPIRED',
+  'COUNTERED',
 ] as const;
 export type TransferStatus = (typeof TRANSFER_STATUSES)[number];
 
@@ -84,5 +85,50 @@ export const LEAGUE_MAIL_CATEGORIES = [
   'RETIREMENT_REPLACEMENT',
   'SEASON_SUMMARY',
   'PRESIDENT_PROMOTION',
+  'SEASON_AWARDS',
+  'AUTO_SUB',
+  'WAIVER_SIGNED',
+  'PLAYOFF_UPDATE',
 ] as const;
 export type LeagueMailCategory = (typeof LEAGUE_MAIL_CATEGORIES)[number];
+
+export const MATCH_STAGES = ['REGULAR', 'PLAYOFF_QF', 'PLAYOFF_SF', 'PLAYOFF_FINAL'] as const;
+export type MatchStage = (typeof MATCH_STAGES)[number];
+
+export const SEASON_PHASES = ['REGULAR', 'PLAYOFFS', 'COMPLETED'] as const;
+export type SeasonPhase = (typeof SEASON_PHASES)[number];
+
+export const TACTICAL_PLANS = [
+  'BALANCED',
+  'FAST_PACE',
+  'LOCKDOWN_DEFENSE',
+  'PERIMETER_SHOOTING',
+  'SHORT_ROTATION',
+] as const;
+export type TacticalPlan = (typeof TACTICAL_PLANS)[number];
+
+export const TRAINING_FOCUSES = [
+  'OFFENSE',
+  'DEFENSE',
+  'PLAYMAKING',
+  'REBOUNDING',
+  'ATHLETICISM',
+  'IQ',
+] as const;
+export type TrainingFocus = (typeof TRAINING_FOCUSES)[number];
+
+export const SEASON_AWARD_TYPES = [
+  'MVP',
+  'DPOY',
+  'MIP',
+  'ROY',
+  'ALL_LEAGUE_PG',
+  'ALL_LEAGUE_SG',
+  'ALL_LEAGUE_SF',
+  'ALL_LEAGUE_PF',
+  'ALL_LEAGUE_C',
+] as const;
+export type SeasonAwardType = (typeof SEASON_AWARD_TYPES)[number];
+
+export const WAIVER_CLAIM_STATUSES = ['PENDING', 'AWARDED', 'OUTBID', 'CANCELLED'] as const;
+export type WaiverClaimStatus = (typeof WAIVER_CLAIM_STATUSES)[number];

@@ -2,7 +2,9 @@ import type { Type } from '@nestjs/common';
 
 import { AuthModule } from './auth/auth.module.js';
 import { DevToolsModule } from './dev-tools/dev-tools.module.js';
+import { FreeAgentsModule } from './free-agents/free-agents.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
+import { LeagueChatModule } from './league-chat/league-chat.module.js';
 import { LeagueMailModule } from './league-mail/league-mail.module.js';
 import { LeaguesModule } from './leagues/leagues.module.js';
 import { LineupsModule } from './lineups/lineups.module.js';
@@ -40,6 +42,8 @@ export const FEATURE_MODULES: readonly Type[] = [
   SeasonsModule,
   InvitationsModule,
   LeagueMailModule,
+  FreeAgentsModule,
+  LeagueChatModule,
 ];
 
 export { DevToolsModule };

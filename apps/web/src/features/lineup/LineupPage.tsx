@@ -1,5 +1,6 @@
+import type { TacticalPlan } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, RotateCcw, Save, Unlock } from 'lucide-react';
+import { Lock, RefreshCw, RotateCcw, Save, Sliders, Unlock } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -26,17 +27,63 @@ import type { Position } from '@/types/fantasy';
 
 const POSITIONS: readonly Position[] = ['PG', 'SG', 'SF', 'PF', 'C'];
 
+const TACTICAL_PLANS: readonly {
+  readonly id: TacticalPlan;
+  readonly labelEs: string;
+  readonly labelEn: string;
+  readonly descEs: string;
+  readonly descEn: string;
+}[] = [
+  {
+    id: 'BALANCED',
+    labelEs: 'Equilibrado',
+    labelEn: 'Balanced',
+    descEs: 'Ritmo estándar sin penalizaciones.',
+    descEn: 'Standard pace with balanced rotation.',
+  },
+  {
+    id: 'FAST_PACE',
+    labelEs: 'Ritmo rápido',
+    labelEn: 'Fast Pace',
+    descEs: '+Posesiones, +PTS/AST, ligero aumento de pérdidas y desgaste.',
+    descEn: 'Higher tempo, more PTS/AST, slightly higher turnovers & fatigue.',
+  },
+  {
+    id: 'LOCKDOWN_DEFENSE',
+    labelEs: 'Defensa férrea',
+    labelEn: 'Lockdown Defense',
+    descEs: '+Robos/Tapones y menor anotación rival; menos posesiones.',
+    descEn: 'Boosts STL/BLK and slows opponent scoring; fewer possessions.',
+  },
+  {
+    id: 'PERIMETER_SHOOTING',
+    labelEs: 'Tiro exterior',
+    labelEn: 'Perimeter Shooting',
+    descEs: '+Intentos y acierto de triple; menor dominio en el rebote.',
+    descEn: 'More 3PT volume & efficiency; slightly fewer rebounds.',
+  },
+  {
+    id: 'SHORT_ROTATION',
+    labelEs: 'Rotación corta',
+    labelEn: 'Short Rotation',
+    descEs: '+Minutos para titulares (+DP); mayor fatiga y riesgo de lesión.',
+    descEn: 'Extra starter minutes (+DP); higher fatigue & injury risk.',
+  },
+];
+
 export function LineupPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { getTriggerProps } = usePlayerContextMenu();
   const { activeLeague } = useDreamFiveState();
-  const { t, f } = useI18n();
+  const { t, f, language } = useI18n();
+  const isEs = language === 'es';
   const leagueId = activeLeague?.id ?? null;
 
   const [draftState, setDraftState] = useState<{
     readonly leagueId: string;
     readonly map: Record<Position, string>;
+    readonly backups: Record<Position, string | null>;
   } | null>(null);
 
   const lineupQuery = useQuery({
@@ -58,8 +105,41 @@ export function LineupPage() {
     PF: lineupQuery.data?.pfPlayerId ?? '',
     C: lineupQuery.data?.cPlayerId ?? '',
   };
+  const baseBackups: Record<Position, string | null> = {
+    PG: lineupQuery.data?.backupPgPlayerId ?? null,
+    SG: lineupQuery.data?.backupSgPlayerId ?? null,
+    SF: lineupQuery.data?.backupSfPlayerId ?? null,
+    PF: lineupQuery.data?.backupPfPlayerId ?? null,
+    C: lineupQuery.data?.backupCPlayerId ?? null,
+  };
   const starters =
     draftState && leagueId && draftState.leagueId === leagueId ? draftState.map : baseStarters;
+  const backups =
+    draftState && leagueId && draftState.leagueId === leagueId ? draftState.backups : baseBackups;
+
+  const tacticsMutation = useMutation({
+    mutationFn: (tacticalPlan: TacticalPlan) =>
+      teamsApi.updateTactics(leagueId ?? '', tacticalPlan),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['league', leagueId, 'team', activeLeague?.userTeamId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'teams'] }),
+        queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'statistics'] }),
+      ]);
+      showToast({
+        tone: 'success',
+        message: isEs ? 'Plan táctico actualizado.' : 'Tactical plan updated.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.lineup.saveErrFallback,
+      });
+    },
+  });
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -71,6 +151,11 @@ export function LineupPage() {
           sfPlayerId: starters.SF,
           pfPlayerId: starters.PF,
           cPlayerId: starters.C,
+          backupPgPlayerId: backups.PG && backups.PG !== starters.PG ? backups.PG : null,
+          backupSgPlayerId: backups.SG && backups.SG !== starters.SG ? backups.SG : null,
+          backupSfPlayerId: backups.SF && backups.SF !== starters.SF ? backups.SF : null,
+          backupPfPlayerId: backups.PF && backups.PF !== starters.PF ? backups.PF : null,
+          backupCPlayerId: backups.C && backups.C !== starters.C ? backups.C : null,
         },
         lineupQuery.data?.roundNumber,
       ),
@@ -107,7 +192,12 @@ export function LineupPage() {
   const isLocked = lineupQuery.data?.isLocked ?? false;
   const starterSet = new Set(Object.values(starters).filter(Boolean));
   const hasChanges =
-    lineupQuery.data !== undefined && POSITIONS.some((pos) => starters[pos] !== baseStarters[pos]);
+    lineupQuery.data !== undefined &&
+    POSITIONS.some(
+      (pos) => starters[pos] !== baseStarters[pos] || backups[pos] !== baseBackups[pos],
+    );
+  const currentTacticalPlan: TacticalPlan = rosterQuery.data?.team.tacticalPlan ?? 'BALANCED';
+  const autoSubLog = lineupQuery.data?.autoSubLog ?? [];
   const targetRound = lineupQuery.data?.roundNumber ?? activeLeague.currentRoundNumber + 1;
 
   const projectedAvgDp = Object.values(starters).reduce((sum, id) => {
@@ -179,28 +269,84 @@ export function LineupPage() {
       ) : (
         <>
           <Card>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-3.5 sm:gap-4 sm:pt-5">
-              <div>
-                <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {f(t.lineup.selectedTitle, { teamName: activeLeague.userTeamName })}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {isLocked
-                    ? f(t.lineup.lockedWarning, {
-                        minutes: lineupQuery.data?.lockMinutesBeforeTipoff ?? 5,
-                        round: targetRound,
-                      })
-                    : t.lineup.injuredWarning}
-                </p>
+            <CardContent className="space-y-4 pt-3.5 sm:pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                <div>
+                  <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                    {f(t.lineup.selectedTitle, { teamName: activeLeague.userTeamName })}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {isLocked
+                      ? f(t.lineup.lockedWarning, {
+                          minutes: lineupQuery.data?.lockMinutesBeforeTipoff ?? 5,
+                          round: targetRound,
+                        })
+                      : t.lineup.injuredWarning}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-muted-foreground uppercase">
+                    {t.lineup.projectedAvgLabel}
+                  </p>
+                  <p className="font-display text-xl font-bold text-primary tabular-nums sm:text-2xl">
+                    {formatStatNumber(projectedAvgDp)} {t.common.dp}
+                  </p>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="text-xs text-muted-foreground uppercase">
-                  {t.lineup.projectedAvgLabel}
-                </p>
-                <p className="font-display text-xl font-bold text-primary tabular-nums sm:text-2xl">
-                  {formatStatNumber(projectedAvgDp)} {t.common.dp}
-                </p>
+
+              <div className="border-t border-border/60 pt-3">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <Sliders className="h-3.5 w-3.5 text-primary" />
+                  <span>{isEs ? 'Plan táctico del equipo' : 'Team Tactical Game Plan'}</span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                  {TACTICAL_PLANS.map((plan) => {
+                    const active = currentTacticalPlan === plan.id;
+                    return (
+                      <button
+                        key={plan.id}
+                        type="button"
+                        disabled={tacticsMutation.isPending}
+                        onClick={() => {
+                          if (!active) {
+                            tacticsMutation.mutate(plan.id);
+                          }
+                        }}
+                        className={cn(
+                          'cursor-pointer rounded-lg border p-2.5 text-left transition-colors disabled:opacity-60',
+                          active
+                            ? 'border-primary bg-primary/15 text-foreground'
+                            : 'border-border/70 bg-surface-deep/60 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                        )}
+                      >
+                        <p className="text-xs font-semibold text-foreground">
+                          {isEs ? plan.labelEs : plan.labelEn}
+                        </p>
+                        <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
+                          {isEs ? plan.descEs : plan.descEn}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {autoSubLog.length > 0 ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                  <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">
+                      {isEs ? 'Auto-sustituciones activadas' : 'Auto-substitutions triggered'}
+                    </p>
+                    {autoSubLog.map((entry, idx) => (
+                      <p key={idx} className="text-muted-foreground">
+                        {entry.position}: {entry.originalPlayerName} → {entry.substitutePlayerName}{' '}
+                        ({entry.reason})
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -327,6 +473,10 @@ export function LineupPage() {
                                 setDraftState({
                                   leagueId,
                                   map: { ...starters, [pos]: candidate.id },
+                                  backups: {
+                                    ...backups,
+                                    [pos]: backups[pos] === candidate.id ? null : backups[pos],
+                                  },
                                 });
                               }}
                               className={cn(
@@ -343,6 +493,42 @@ export function LineupPage() {
                             </button>
                           );
                         })}
+                      </div>
+
+                      <div className="mt-3 border-t border-border/60 pt-2.5">
+                        <label
+                          htmlFor={`backup-select-${pos}`}
+                          className="mb-1 flex items-center gap-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        >
+                          <RefreshCw className="h-3 w-3 text-primary" />
+                          {isEs ? 'Auto-sustituto (si baja)' : 'Auto-sub backup'}
+                        </label>
+                        <select
+                          id={`backup-select-${pos}`}
+                          disabled={isLocked}
+                          value={backups[pos] ?? ''}
+                          onChange={(e) => {
+                            if (!leagueId) return;
+                            const val = e.target.value || null;
+                            setDraftState({
+                              leagueId,
+                              map: starters,
+                              backups: { ...backups, [pos]: val },
+                            });
+                          }}
+                          className="w-full rounded-md border border-border bg-surface-deep px-2 py-1.5 text-[11px] text-foreground disabled:opacity-60"
+                        >
+                          <option value="">
+                            {isEs ? 'Sin suplente automático' : 'No auto-sub'}
+                          </option>
+                          {candidates
+                            .filter((c) => c.id !== selectedId)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({formatStatNumber(c.stats.fpPerGame)} DP)
+                              </option>
+                            ))}
+                        </select>
                       </div>
                     </div>
                   </CardContent>

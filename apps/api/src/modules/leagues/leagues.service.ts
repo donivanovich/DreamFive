@@ -1,12 +1,31 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { catchUpLeagueToCurrentTime, instantiateLeague, Prisma } from '@dreamfive/database';
 import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  catchUpLeagueToCurrentTime,
+  instantiateLeague,
+  kickLeagueMember,
+  leaveLeagueWithHandover,
+  Prisma,
+  transferLeaguePresidency,
+} from '@dreamfive/database';
+import {
+  type AuthUserDto,
   type CreateLeagueInput,
+  type LeagueAlertItemDto,
+  type LeagueAlertsResponseDto,
   type LeagueCatchUpProgressDto,
   type LeagueRole,
+  type LeagueRulesConfig,
   type LeagueSummaryDto,
+  parseLeagueRulesConfig,
   type SeasonSummaryDto,
   SOCKET_EVENTS,
+  type UpdateLeagueRulesInput,
 } from '@dreamfive/shared';
 
 import { PrismaService } from '../../database/prisma.service.js';
@@ -32,6 +51,7 @@ export interface LeagueDetailDto {
   readonly league: LeagueSummaryDto;
   readonly season: SeasonSummaryDto;
   readonly members: readonly LeagueParticipantDto[];
+  readonly rules: LeagueRulesConfig;
 }
 
 @Injectable()
@@ -241,10 +261,16 @@ export class LeaguesService {
       throw new NotFoundException('Liga no encontrada o sin acceso.');
     }
 
-    const activeSeason = await this.prisma.client.season.findFirst({
-      where: { leagueId },
-      orderBy: { seasonNumber: 'desc' },
-    });
+    const [leagueRow, activeSeason] = await Promise.all([
+      this.prisma.client.league.findUnique({
+        where: { id: leagueId },
+        select: { rulesConfigJson: true },
+      }),
+      this.prisma.client.season.findFirst({
+        where: { leagueId },
+        orderBy: { seasonNumber: 'desc' },
+      }),
+    ]);
     if (!activeSeason) {
       throw new NotFoundException('Temporada activa no encontrada.');
     }
@@ -290,8 +316,244 @@ export class LeaguesService {
 
     return {
       league: leagueSummary,
-      season: seasonDto,
+      season: {
+        ...seasonDto,
+        phase: activeSeason.phase,
+        championTeamId: activeSeason.championTeamId,
+      },
       members: participantDtos,
+      rules: parseLeagueRulesConfig(leagueRow?.rulesConfigJson),
+    };
+  }
+
+  async updateLeagueRules(leagueId: string, input: UpdateLeagueRulesInput) {
+    const existing = await this.prisma.client.league.findUnique({
+      where: { id: leagueId },
+      select: { marketMode: true, rulesConfigJson: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Liga no encontrada.');
+    }
+
+    const currentRules = parseLeagueRulesConfig(existing.rulesConfigJson);
+    const nextRules: LeagueRulesConfig = {
+      ...currentRules,
+      ...(input.playoffsEnabled !== undefined ? { playoffsEnabled: input.playoffsEnabled } : {}),
+      ...(input.autoSubEnabled !== undefined ? { autoSubEnabled: input.autoSubEnabled } : {}),
+      ...(input.autoSubOnQuestionable !== undefined
+        ? { autoSubOnQuestionable: input.autoSubOnQuestionable }
+        : {}),
+      ...(input.maxTrainingSlots !== undefined ? { maxTrainingSlots: input.maxTrainingSlots } : {}),
+      ...(input.minTradeValuePercent !== undefined
+        ? { minTradeValuePercent: input.minTradeValuePercent }
+        : {}),
+      ...(input.tradeRejectionLockMatches !== undefined
+        ? { tradeRejectionLockMatches: input.tradeRejectionLockMatches }
+        : {}),
+      ...(input.tradeAcquiredLockMatches !== undefined
+        ? { tradeAcquiredLockMatches: input.tradeAcquiredLockMatches }
+        : {}),
+      ...(input.maxCounterofferDepth !== undefined
+        ? { maxCounterofferDepth: input.maxCounterofferDepth }
+        : {}),
+      ...(input.winRewardPerDp !== undefined ? { winRewardPerDp: input.winRewardPerDp } : {}),
+      ...(input.waiversEnabled !== undefined ? { waiversEnabled: input.waiversEnabled } : {}),
+      ...(input.tacticsEnabled !== undefined ? { tacticsEnabled: input.tacticsEnabled } : {}),
+      rulesVersion: currentRules.rulesVersion + 1,
+    };
+
+    const updated = await this.prisma.client.league.update({
+      where: { id: leagueId },
+      data: {
+        ...(input.marketMode ? { marketMode: input.marketMode } : {}),
+        rulesConfigJson: nextRules as unknown as Prisma.InputJsonValue,
+      },
+      select: { id: true, marketMode: true, rulesConfigJson: true },
+    });
+
+    this.realtime.emitLeagueEvent({
+      leagueId,
+      eventType: SOCKET_EVENTS.leagueUpdated,
+      timestamp: new Date().toISOString(),
+    });
+
+    return {
+      leagueId: updated.id,
+      marketMode: updated.marketMode,
+      rules: parseLeagueRulesConfig(updated.rulesConfigJson),
+    };
+  }
+
+  async leaveLeague(leagueId: string, userId: string, successorUserId?: string) {
+    try {
+      return await leaveLeagueWithHandover(this.prisma.client, {
+        leagueId,
+        userId,
+        ...(successorUserId ? { successorUserId } : {}),
+      });
+    } catch (error: unknown) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'No se pudo abandonar la liga.',
+      );
+    }
+  }
+
+  async kickMember(leagueId: string, presidentUserId: string, targetUserId: string) {
+    try {
+      return await kickLeagueMember(this.prisma.client, {
+        leagueId,
+        presidentUserId,
+        targetUserId,
+      });
+    } catch (error: unknown) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'No se pudo expulsar al miembro.',
+      );
+    }
+  }
+
+  async transferPresidency(
+    leagueId: string,
+    currentPresidentUserId: string,
+    newPresidentUserId: string,
+  ) {
+    try {
+      return await transferLeaguePresidency(this.prisma.client, {
+        leagueId,
+        currentPresidentUserId,
+        newPresidentUserId,
+      });
+    } catch (error: unknown) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'No se pudo transferir la presidencia.',
+      );
+    }
+  }
+
+  async getActionableAlerts(
+    leagueId: string,
+    leagueTeamId: string,
+    user: AuthUserDto,
+  ): Promise<LeagueAlertsResponseDto> {
+    const prefs = user.preferences;
+    const nowIso = new Date().toISOString();
+    const items: LeagueAlertItemDto[] = [];
+
+    const [pendingOffers, activeSeason] = await Promise.all([
+      prefs.tradeAlerts
+        ? this.prisma.client.transferOffer.findMany({
+            where: { leagueId, receivingTeamId: leagueTeamId, status: 'PENDING' },
+            include: { proposingTeam: { select: { name: true, code: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+          })
+        : Promise.resolve([]),
+      this.prisma.client.season.findFirst({
+        where: { leagueId, status: 'ACTIVE' },
+        orderBy: { seasonNumber: 'desc' },
+      }),
+    ]);
+
+    for (const offer of pendingOffers) {
+      items.push({
+        id: `trade-${offer.id}`,
+        type: 'TRADE',
+        severity: 'info',
+        title: `Oferta de ${offer.proposingTeam.code}`,
+        message: `${offer.proposingTeam.name} te ha enviado una propuesta de traspaso pendiente.`,
+        actionPath: '/transfers',
+        createdAt: offer.createdAt.toISOString(),
+      });
+    }
+
+    if (activeSeason) {
+      const nextRound = Math.min(activeSeason.totalRounds, activeSeason.currentRoundNumber + 1);
+      const lineup = await this.prisma.client.lineup.findUnique({
+        where: {
+          leagueId_seasonId_leagueTeamId_roundNumber: {
+            leagueId,
+            seasonId: activeSeason.id,
+            leagueTeamId,
+            roundNumber: nextRound,
+          },
+        },
+      });
+
+      const starterIds = lineup
+        ? [
+            lineup.pgPlayerId,
+            lineup.sgPlayerId,
+            lineup.sfPlayerId,
+            lineup.pfPlayerId,
+            lineup.cPlayerId,
+          ].filter((id): id is string => Boolean(id))
+        : [];
+
+      if (prefs.injuryAlerts && starterIds.length > 0) {
+        const unavailableStarters = await this.prisma.client.playerInstance.findMany({
+          where: {
+            leagueId,
+            id: { in: starterIds },
+            status: { in: ['INJURED', 'SUSPENDED', 'QUESTIONABLE'] },
+          },
+          select: { id: true, name: true, position: true, status: true, gamesOutRemaining: true },
+        });
+        for (const p of unavailableStarters) {
+          items.push({
+            id: `injury-${p.id}`,
+            type: 'INJURY',
+            severity: p.status === 'QUESTIONABLE' ? 'warning' : 'danger',
+            title: `${p.name} (${p.position})`,
+            message:
+              p.status === 'QUESTIONABLE'
+                ? 'Titular marcado como duda para la próxima jornada.'
+                : `Titular no disponible (${String(p.gamesOutRemaining)}p fuera). Revisa tu alineación o suplentes.`,
+            actionPath: '/lineup',
+            createdAt: nowIso,
+          });
+        }
+      }
+
+      if (prefs.lineupReminder && (!lineup || starterIds.length < 5 || !lineup.isLocked)) {
+        const nextMatch = await this.prisma.client.match.findFirst({
+          where: {
+            leagueId,
+            seasonId: activeSeason.id,
+            roundNumber: nextRound,
+            status: 'SCHEDULED',
+            OR: [{ homeTeamId: leagueTeamId }, { awayTeamId: leagueTeamId }],
+          },
+          select: { scheduledAt: true },
+        });
+        if (nextMatch) {
+          items.push({
+            id: `lineup-r${String(nextRound)}`,
+            type: 'LINEUP',
+            severity: starterIds.length < 5 ? 'danger' : 'warning',
+            title: `Jornada ${String(nextRound)} abierta`,
+            message:
+              starterIds.length < 5
+                ? 'Tu quinteto titular está incompleto antes del cierre de jornada.'
+                : 'Alineación abierta: confirma tus 5 titulares y suplentes antes del cierre.',
+            actionPath: '/lineup',
+            createdAt: nextMatch.scheduledAt.toISOString(),
+          });
+        }
+      }
+    }
+
+    const trade = items.filter((i) => i.type === 'TRADE').length;
+    const injury = items.filter((i) => i.type === 'INJURY').length;
+    const lineup = items.filter((i) => i.type === 'LINEUP').length;
+
+    return {
+      items,
+      counts: {
+        trade,
+        injury,
+        lineup,
+        total: items.length,
+      },
     };
   }
 }

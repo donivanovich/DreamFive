@@ -15,6 +15,7 @@ import {
   CheckCheck,
   Crown,
   MailOpen,
+  RefreshCw,
   ShieldAlert,
   Trash2,
   Trophy,
@@ -39,19 +40,23 @@ type MailFilterGroup = 'ALL' | 'MATCHES' | 'TRANSFERS' | 'MEDICAL' | 'SEASON';
 
 function matchesGroup(category: LeagueMailCategory, group: MailFilterGroup): boolean {
   if (group === 'ALL') return true;
-  if (group === 'MATCHES') return category === 'MATCH_RESULT';
+  if (group === 'MATCHES') {
+    return category === 'MATCH_RESULT' || category === 'PLAYOFF_UPDATE' || category === 'AUTO_SUB';
+  }
   if (group === 'TRANSFERS') {
     return (
       category === 'TRANSFER_SENT' ||
       category === 'TRANSFER_RECEIVED' ||
       category === 'TRANSFER_ACCEPTED' ||
-      category === 'TRANSFER_REJECTED'
+      category === 'TRANSFER_REJECTED' ||
+      category === 'WAIVER_SIGNED'
     );
   }
   if (group === 'MEDICAL') return category === 'INJURY' || category === 'EJECTION';
   return (
     category === 'RETIREMENT_REPLACEMENT' ||
     category === 'SEASON_SUMMARY' ||
+    category === 'SEASON_AWARDS' ||
     category === 'PRESIDENT_PROMOTION'
   );
 }
@@ -60,6 +65,10 @@ function getCategoryStyle(category: LeagueMailCategory) {
   switch (category) {
     case 'MATCH_RESULT':
       return { icon: Trophy, variant: 'info' as const, linkTo: '/matches' as const };
+    case 'PLAYOFF_UPDATE':
+      return { icon: Trophy, variant: 'primary' as const, linkTo: '/analytics' as const };
+    case 'AUTO_SUB':
+      return { icon: RefreshCw, variant: 'warning' as const, linkTo: '/lineup' as const };
     case 'TRANSFER_ACCEPTED':
       return { icon: ArrowLeftRight, variant: 'success' as const, linkTo: '/transfers' as const };
     case 'TRANSFER_RECEIVED':
@@ -68,6 +77,8 @@ function getCategoryStyle(category: LeagueMailCategory) {
       return { icon: ArrowLeftRight, variant: 'outline' as const, linkTo: '/transfers' as const };
     case 'TRANSFER_REJECTED':
       return { icon: ArrowLeftRight, variant: 'danger' as const, linkTo: '/transfers' as const };
+    case 'WAIVER_SIGNED':
+      return { icon: UserPlus, variant: 'success' as const, linkTo: '/transfers' as const };
     case 'INJURY':
       return { icon: AlertTriangle, variant: 'danger' as const, linkTo: '/lineup' as const };
     case 'EJECTION':
@@ -76,6 +87,8 @@ function getCategoryStyle(category: LeagueMailCategory) {
       return { icon: UserPlus, variant: 'primary' as const, linkTo: '/teams' as const };
     case 'SEASON_SUMMARY':
       return { icon: Award, variant: 'info' as const, linkTo: '/rankings' as const };
+    case 'SEASON_AWARDS':
+      return { icon: Award, variant: 'primary' as const, linkTo: '/analytics' as const };
     case 'PRESIDENT_PROMOTION':
       return { icon: Crown, variant: 'primary' as const, linkTo: '/leagues' as const };
   }
@@ -279,6 +292,15 @@ function localizeMailContent(
     };
   }
 
+  if (
+    mail.category === 'SEASON_AWARDS' ||
+    mail.category === 'AUTO_SUB' ||
+    mail.category === 'WAIVER_SIGNED' ||
+    mail.category === 'PLAYOFF_UPDATE'
+  ) {
+    return { subject: mail.subject, body: mail.body };
+  }
+
   const rawNote = str('responseNote');
   const note = rawNote ? localizeTransferResponseNote(rawNote, language) : '';
   const counterparty = str('receivingTeamName', str('proposingTeamName'));
@@ -373,6 +395,10 @@ export function MailPage() {
     RETIREMENT_REPLACEMENT: t.mailPage.catLabelRetirement,
     SEASON_SUMMARY: t.mailPage.catLabelSeason,
     PRESIDENT_PROMOTION: t.mailPage.catLabelPresidentPromotion,
+    SEASON_AWARDS: t.mailPage.catLabelAwards,
+    AUTO_SUB: t.mailPage.catLabelAutoSub,
+    WAIVER_SIGNED: t.mailPage.catLabelWaiver,
+    PLAYOFF_UPDATE: t.mailPage.catLabelPlayoffs,
   };
 
   const linkLabelForTarget = (linkTo: string) => {
@@ -381,6 +407,7 @@ export function MailPage() {
     if (linkTo === '/lineup') return t.mailPage.openLineupBtn;
     if (linkTo === '/teams') return t.mailPage.openTeamBtn;
     if (linkTo === '/leagues') return t.nav.leagues;
+    if (linkTo === '/analytics') return t.nav.analytics;
     return t.nav.rankings;
   };
 

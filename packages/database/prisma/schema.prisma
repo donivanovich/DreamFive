@@ -94,6 +94,10 @@ enum LeagueMailCategory {
   RETIREMENT_REPLACEMENT
   SEASON_SUMMARY
   PRESIDENT_PROMOTION
+  SEASON_AWARDS
+  AUTO_SUB
+  WAIVER_SIGNED
+  PLAYOFF_UPDATE
 }
 
 enum TransferStatus {
@@ -102,6 +106,56 @@ enum TransferStatus {
   REJECTED
   CANCELLED
   EXPIRED
+  COUNTERED
+}
+
+enum MatchStage {
+  REGULAR
+  PLAYOFF_QF
+  PLAYOFF_SF
+  PLAYOFF_FINAL
+}
+
+enum SeasonPhase {
+  REGULAR
+  PLAYOFFS
+  COMPLETED
+}
+
+enum TacticalPlan {
+  BALANCED
+  FAST_PACE
+  LOCKDOWN_DEFENSE
+  PERIMETER_SHOOTING
+  SHORT_ROTATION
+}
+
+enum TrainingFocus {
+  OFFENSE
+  DEFENSE
+  PLAYMAKING
+  REBOUNDING
+  ATHLETICISM
+  IQ
+}
+
+enum SeasonAwardType {
+  MVP
+  DPOY
+  MIP
+  ROY
+  ALL_LEAGUE_PG
+  ALL_LEAGUE_SG
+  ALL_LEAGUE_SF
+  ALL_LEAGUE_PF
+  ALL_LEAGUE_C
+}
+
+enum WaiverClaimStatus {
+  PENDING
+  AWARDED
+  OUTBID
+  CANCELLED
 }
 
 enum InvitationStatus {
@@ -138,6 +192,7 @@ model User {
   proposedTransfers      TransferOffer[]         @relation("TransferProposer")
   emailVerificationCodes EmailVerificationCode[]
   passwordResetTokens    PasswordResetToken[]
+  chatMessages           LeagueChatMessage[]
 
   @@map("users")
 }
@@ -260,11 +315,12 @@ model League {
   isAccelerated     Boolean      @default(false) @map("is_accelerated")
   simulationSeed    String       @map("simulation_seed")
   scoringConfigJson Json         @map("scoring_config_json")
+  rulesConfigJson   Json?        @map("rules_config_json")
   marketScale       Int          @default(3) @map("market_scale")
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  president       User               @relation("LeaguePresident", fields: [presidentUserId], references: [id], onDelete: Restrict)
+  president       User                @relation("LeaguePresident", fields: [presidentUserId], references: [id], onDelete: Restrict)
   seasons         Season[]
   members         LeagueMember[]
   invitations     LeagueInvitation[]
@@ -286,6 +342,10 @@ model League {
   marketHistory   MarketHistory[]
   simulationJobs  SimulationJob[]
   mails           LeagueMail[]
+  seasonAwards    SeasonAward[]
+  freeAgents      FreeAgent[]
+  waiverClaims    WaiverClaim[]
+  chatMessages    LeagueChatMessage[]
 
   @@index([presidentUserId])
   @@map("leagues")
@@ -302,6 +362,8 @@ model Season {
   totalRounds        Int          @default(58) @map("total_rounds")
   currentRoundNumber Int          @default(0) @map("current_round_number")
   status             SeasonStatus @default(ACTIVE)
+  phase              SeasonPhase  @default(REGULAR)
+  championTeamId     String?      @map("champion_team_id")
   playersAged        Boolean      @default(false) @map("players_aged")
   startedAt          DateTime     @default(now()) @map("started_at")
   endedAt            DateTime?    @map("ended_at")
@@ -314,6 +376,7 @@ model Season {
   standings      Standing[]
   simulationJobs SimulationJob[]
   mails          LeagueMail[]
+  awards         SeasonAward[]
 
   @@unique([leagueId, seasonNumber])
   @@unique([id, leagueId])
@@ -330,28 +393,32 @@ model LeagueTeam {
   budgetMillions     Float   @default(75.0) @map("budget_millions")
   isCpuControlled    Boolean @default(true) @map("is_cpu_controlled")
   totalFantasyPoints Float   @default(0) @map("total_fantasy_points")
-  wins               Int     @default(0)
-  losses             Int     @default(0)
-  rank               Int     @default(1)
+  wins               Int          @default(0)
+  losses             Int          @default(0)
+  rank               Int          @default(1)
+  tacticalPlan       TacticalPlan @default(BALANCED) @map("tactical_plan")
 
-  league            League            @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  templateTeam      Team              @relation(fields: [templateTeamId], references: [id], onDelete: Restrict)
+  league            League              @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  templateTeam      Team                @relation(fields: [templateTeamId], references: [id], onDelete: Restrict)
   member            LeagueMember?
-  currentPlayers    PlayerInstance[]  @relation("PlayerCurrentTeam")
+  currentPlayers    PlayerInstance[]    @relation("PlayerCurrentTeam")
   rosterSlots       RosterSlot[]
   lineups           Lineup[]
-  homeMatches       Match[]           @relation("HomeLeagueTeam")
-  awayMatches       Match[]           @relation("AwayLeagueTeam")
+  homeMatches       Match[]             @relation("HomeLeagueTeam")
+  awayMatches       Match[]             @relation("AwayLeagueTeam")
   matchEvents       MatchEvent[]
   playerStats       PlayerMatchStat[]
   teamStats         TeamMatchStat[]
   fantasyScores     FantasyScore[]
   standings         Standing[]
-  sentOffers        TransferOffer[]   @relation("TransferProposingTeam")
-  receivedOffers    TransferOffer[]   @relation("TransferReceivingTeam")
-  outgoingHistory   TransferHistory[] @relation("HistoryFromTeam")
-  incomingHistory   TransferHistory[] @relation("HistoryToTeam")
+  sentOffers        TransferOffer[]     @relation("TransferProposingTeam")
+  receivedOffers    TransferOffer[]     @relation("TransferReceivingTeam")
+  outgoingHistory   TransferHistory[]   @relation("HistoryFromTeam")
+  incomingHistory   TransferHistory[]   @relation("HistoryToTeam")
   mails             LeagueMail[]
+  awards            SeasonAward[]
+  waiverClaims      WaiverClaim[]
+  chatMessages      LeagueChatMessage[]
 
   @@unique([leagueId, templateTeamId])
   @@unique([leagueId, code])
@@ -427,21 +494,31 @@ model PlayerInstance {
   tradeLockUntilTeamMatches  Int?               @map("trade_lock_until_team_matches")
   isRetired                  Boolean            @default(false) @map("is_retired")
   retiredSeasonNumber        Int?               @map("retired_season_number")
+  trainingFocus              TrainingFocus?     @map("training_focus")
+  trainingAssignedAt         DateTime?          @map("training_assigned_at")
+  seasonStartPriceMillions   Float?             @map("season_start_price_millions")
+  seasonStartOverall         Int?               @map("season_start_overall")
 
-  league         League            @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  templatePlayer Player?           @relation(fields: [templatePlayerId], references: [id], onDelete: Restrict)
-  currentTeam    LeagueTeam        @relation("PlayerCurrentTeam", fields: [currentTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
-  rosterSlot     RosterSlot?
-  pgLineups      Lineup[]          @relation("LineupPg")
-  sgLineups      Lineup[]          @relation("LineupSg")
-  sfLineups      Lineup[]          @relation("LineupSf")
-  pfLineups      Lineup[]          @relation("LineupPf")
-  cLineups       Lineup[]          @relation("LineupC")
-  matchStats     PlayerMatchStat[]
-  matchEvents    MatchEvent[]
-  injuries       Injury[]
-  suspensions    Suspension[]
-  marketHistory  MarketHistory[]
+  league          League            @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  templatePlayer  Player?           @relation(fields: [templatePlayerId], references: [id], onDelete: Restrict)
+  currentTeam     LeagueTeam        @relation("PlayerCurrentTeam", fields: [currentTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
+  rosterSlot      RosterSlot?
+  pgLineups       Lineup[]          @relation("LineupPg")
+  sgLineups       Lineup[]          @relation("LineupSg")
+  sfLineups       Lineup[]          @relation("LineupSf")
+  pfLineups       Lineup[]          @relation("LineupPf")
+  cLineups        Lineup[]          @relation("LineupC")
+  backupPgLineups Lineup[]          @relation("LineupBackupPg")
+  backupSgLineups Lineup[]          @relation("LineupBackupSg")
+  backupSfLineups Lineup[]          @relation("LineupBackupSf")
+  backupPfLineups Lineup[]          @relation("LineupBackupPf")
+  backupCLineups  Lineup[]          @relation("LineupBackupC")
+  matchStats      PlayerMatchStat[]
+  matchEvents     MatchEvent[]
+  injuries        Injury[]
+  suspensions     Suspension[]
+  marketHistory   MarketHistory[]
+  awards          SeasonAward[]
 
   @@unique([leagueId, templatePlayerId])
   @@unique([id, leagueId])
@@ -473,22 +550,33 @@ model Lineup {
   seasonId     String   @map("season_id")
   leagueTeamId String   @map("league_team_id")
   roundNumber  Int      @map("round_number")
-  pgPlayerId   String?  @map("pg_player_id")
-  sgPlayerId   String?  @map("sg_player_id")
-  sfPlayerId   String?  @map("sf_player_id")
-  pfPlayerId   String?  @map("pf_player_id")
-  cPlayerId    String?  @map("c_player_id")
-  isLocked     Boolean  @default(false) @map("is_locked")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  pgPlayerId       String?  @map("pg_player_id")
+  sgPlayerId       String?  @map("sg_player_id")
+  sfPlayerId       String?  @map("sf_player_id")
+  pfPlayerId       String?  @map("pf_player_id")
+  cPlayerId        String?  @map("c_player_id")
+  backupPgPlayerId String?  @map("backup_pg_player_id")
+  backupSgPlayerId String?  @map("backup_sg_player_id")
+  backupSfPlayerId String?  @map("backup_sf_player_id")
+  backupPfPlayerId String?  @map("backup_pf_player_id")
+  backupCPlayerId  String?  @map("backup_c_player_id")
+  autoSubLogJson   Json?    @map("auto_sub_log_json")
+  isLocked         Boolean  @default(false) @map("is_locked")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  league League          @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  season Season          @relation(fields: [seasonId, leagueId], references: [id, leagueId], onDelete: Restrict)
-  team   LeagueTeam      @relation(fields: [leagueTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
-  pg     PlayerInstance? @relation("LineupPg", fields: [pgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
-  sg     PlayerInstance? @relation("LineupSg", fields: [sgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
-  sf     PlayerInstance? @relation("LineupSf", fields: [sfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
-  pf     PlayerInstance? @relation("LineupPf", fields: [pfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
-  c      PlayerInstance? @relation("LineupC", fields: [cPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  league   League          @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season   Season          @relation(fields: [seasonId, leagueId], references: [id, leagueId], onDelete: Restrict)
+  team     LeagueTeam      @relation(fields: [leagueTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
+  pg       PlayerInstance? @relation("LineupPg", fields: [pgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  sg       PlayerInstance? @relation("LineupSg", fields: [sgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  sf       PlayerInstance? @relation("LineupSf", fields: [sfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  pf       PlayerInstance? @relation("LineupPf", fields: [pfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  c        PlayerInstance? @relation("LineupC", fields: [cPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  backupPg PlayerInstance? @relation("LineupBackupPg", fields: [backupPgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  backupSg PlayerInstance? @relation("LineupBackupSg", fields: [backupSgPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  backupSf PlayerInstance? @relation("LineupBackupSf", fields: [backupSfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  backupPf PlayerInstance? @relation("LineupBackupPf", fields: [backupPfPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
+  backupC  PlayerInstance? @relation("LineupBackupC", fields: [backupCPlayerId, leagueId], references: [id, leagueId], onDelete: NoAction)
 
   @@unique([leagueId, seasonId, leagueTeamId, roundNumber])
   @@map("lineups")
@@ -498,8 +586,10 @@ model Match {
   id            String      @id @default(cuid())
   leagueId      String      @map("league_id")
   seasonId      String      @map("season_id")
-  roundNumber   Int         @map("round_number")
-  scheduledAt   DateTime    @map("scheduled_at")
+  roundNumber       Int         @map("round_number")
+  stage             MatchStage  @default(REGULAR)
+  bracketSlot       Int?        @map("bracket_slot")
+  scheduledAt       DateTime    @map("scheduled_at")
   simulatedAt   DateTime?   @map("simulated_at")
   status        MatchStatus @default(SCHEDULED)
   homeTeamId    String      @map("home_team_id")
@@ -664,11 +754,15 @@ model TransferOffer {
   respondedAt           DateTime?      @map("responded_at")
   rejectedGameClockAt   DateTime?      @map("rejected_game_clock_at")
   rejectedAtTeamMatches Int?           @map("rejected_at_team_matches")
+  parentOfferId         String?        @map("parent_offer_id")
+  counterChainDepth     Int            @default(0) @map("counter_chain_depth")
 
   league        League           @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   proposingTeam LeagueTeam       @relation("TransferProposingTeam", fields: [proposingTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
   receivingTeam LeagueTeam       @relation("TransferReceivingTeam", fields: [receivingTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
   proposedBy    User?            @relation("TransferProposer", fields: [proposedByUserId], references: [id], onDelete: SetNull)
+  parentOffer   TransferOffer?   @relation("TransferCounterChain", fields: [parentOfferId], references: [id], onDelete: SetNull)
+  counterOffers TransferOffer[]  @relation("TransferCounterChain")
   transaction   Transaction?
   history       TransferHistory?
 
@@ -808,4 +902,91 @@ model LeagueMail {
   @@index([leagueId, leagueTeamId, createdAt])
   @@index([leagueId, seasonId])
   @@map("league_mails")
+}
+
+model SeasonAward {
+  id               String          @id @default(cuid())
+  leagueId         String          @map("league_id")
+  seasonId         String          @map("season_id")
+  awardType        SeasonAwardType @map("award_type")
+  playerInstanceId String          @map("player_instance_id")
+  leagueTeamId     String          @map("league_team_id")
+  metricValue      Float           @default(0) @map("metric_value")
+  summary          String
+  rewardMillions   Float           @default(0) @map("reward_millions")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  league League         @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season Season         @relation(fields: [seasonId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  player PlayerInstance @relation(fields: [playerInstanceId, leagueId], references: [id, leagueId], onDelete: Restrict)
+  team   LeagueTeam     @relation(fields: [leagueTeamId, leagueId], references: [id, leagueId], onDelete: Restrict)
+
+  @@unique([leagueId, seasonId, awardType])
+  @@index([leagueId, seasonId])
+  @@map("season_awards")
+}
+
+model FreeAgent {
+  id                     String     @id @default(cuid())
+  leagueId               String     @map("league_id")
+  name                   String
+  initials               String
+  position               Position
+  role                   PlayerRole
+  age                    Int
+  priceMillions          Float      @map("price_millions")
+  overallRating          Int        @map("overall_rating")
+  offense                Int
+  defense                Int
+  playmaking             Int
+  rebounding             Int
+  athleticism            Int
+  iq                     Int
+  sourcePlayerInstanceId String?    @map("source_player_instance_id")
+  isSigned               Boolean    @default(false) @map("is_signed")
+  signedByTeamId         String?    @map("signed_by_team_id")
+  listedAt               DateTime   @default(now()) @map("listed_at")
+  signedAt               DateTime?  @map("signed_at")
+
+  league League        @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  claims WaiverClaim[]
+
+  @@index([leagueId, isSigned, position])
+  @@map("free_agents")
+}
+
+model WaiverClaim {
+  id                   String            @id @default(cuid())
+  leagueId             String            @map("league_id")
+  leagueTeamId         String            @map("league_team_id")
+  freeAgentId          String            @map("free_agent_id")
+  dropPlayerInstanceId String            @map("drop_player_instance_id")
+  bidMillions          Float             @map("bid_millions")
+  status               WaiverClaimStatus @default(PENDING)
+  createdAt            DateTime          @default(now()) @map("created_at")
+  resolvedAt           DateTime?         @map("resolved_at")
+
+  league    League     @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  team      LeagueTeam @relation(fields: [leagueTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  freeAgent FreeAgent  @relation(fields: [freeAgentId], references: [id], onDelete: Cascade)
+
+  @@index([leagueId, status])
+  @@index([freeAgentId, status])
+  @@map("waiver_claims")
+}
+
+model LeagueChatMessage {
+  id           String   @id @default(cuid())
+  leagueId     String   @map("league_id")
+  userId       String   @map("user_id")
+  leagueTeamId String?  @map("league_team_id")
+  content      String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  league League      @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team   LeagueTeam? @relation(fields: [leagueTeamId, leagueId], references: [id, leagueId], onDelete: NoAction)
+
+  @@index([leagueId, createdAt])
+  @@map("league_chat_messages")
 }

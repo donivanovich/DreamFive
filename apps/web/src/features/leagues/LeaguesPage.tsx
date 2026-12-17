@@ -1,5 +1,18 @@
+import type { LeagueRulesConfig } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Crown, MailPlus, Plus, RefreshCw, Trophy, UserPlus, X } from 'lucide-react';
+import {
+  Check,
+  Crown,
+  LogOut,
+  MailPlus,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Trophy,
+  UserMinus,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { type SyntheticEvent, useState } from 'react';
 
 import { LeagueCard } from '@/components/leagues/LeagueCard';
@@ -23,6 +36,7 @@ export function LeaguesPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const {
+    user,
     leagues,
     isLeaguesLoading,
     activeLeague,
@@ -31,11 +45,21 @@ export function LeaguesPage() {
     isSimulationAdmin,
   } = useDreamFiveState();
   const { language, t, f } = useI18n();
+  const isEs = language === 'es';
 
   const [createOpen, setCreateOpen] = useState(false);
   const [leagueName, setLeagueName] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteTag, setInviteTag] = useState('');
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesDraft, setRulesDraft] = useState<Partial<LeagueRulesConfig>>({});
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [successorUserId, setSuccessorUserId] = useState<string>('');
+  const [memberAction, setMemberAction] = useState<{
+    readonly type: 'kick' | 'transfer';
+    readonly userId: string;
+    readonly username: string;
+  } | null>(null);
 
   const hasActivePresidency = leagues.some(
     (l) => l.userRole === 'PRESIDENT' && l.status === 'ACTIVE',
@@ -154,6 +178,85 @@ export function LeaguesPage() {
       showToast({
         tone: 'error',
         message: err instanceof Error ? err.message : t.leagues.seasonAdvanceErr,
+      });
+    },
+  });
+
+  const updateRulesMutation = useMutation({
+    mutationFn: (payload: Partial<LeagueRulesConfig>) =>
+      leaguesApi.updateRules(activeLeague?.id ?? '', payload),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['league', activeLeague?.id, 'detail'] });
+      setRulesDraft({});
+      showToast({
+        tone: 'success',
+        message: isEs ? 'Reglas de la liga actualizadas.' : 'League rules updated.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.common.loadErrorTitle,
+      });
+    },
+  });
+
+  const leaveLeagueMutation = useMutation({
+    mutationFn: () => leaguesApi.leave(activeLeague?.id ?? '', successorUserId || undefined),
+    onSuccess: async () => {
+      setLeaveOpen(false);
+      setSuccessorUserId('');
+      await refreshSession();
+      showToast({
+        tone: 'success',
+        message: isEs ? 'Has abandonado la liga.' : 'You left the league.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.common.loadErrorTitle,
+      });
+    },
+  });
+
+  const kickMemberMutation = useMutation({
+    mutationFn: (userId: string) => leaguesApi.kickMember(activeLeague?.id ?? '', userId),
+    onSuccess: async () => {
+      setMemberAction(null);
+      await queryClient.invalidateQueries({ queryKey: ['league', activeLeague?.id, 'detail'] });
+      await refreshSession();
+      showToast({
+        tone: 'success',
+        message: isEs
+          ? 'Mánager expulsado; su equipo pasa a control de CPU.'
+          : 'Manager removed; their franchise is now CPU-controlled.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.common.loadErrorTitle,
+      });
+    },
+  });
+
+  const transferPresidencyMutation = useMutation({
+    mutationFn: (newPresidentUserId: string) =>
+      leaguesApi.transferPresidency(activeLeague?.id ?? '', newPresidentUserId),
+    onSuccess: async () => {
+      setMemberAction(null);
+      await queryClient.invalidateQueries({ queryKey: ['league', activeLeague?.id, 'detail'] });
+      await refreshSession();
+      showToast({
+        tone: 'success',
+        message: isEs ? 'Presidencia transferida correctamente.' : 'Presidency transferred.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.common.loadErrorTitle,
       });
     },
   });
@@ -337,19 +440,45 @@ export function LeaguesPage() {
                 {t.leagues.humanParticipants}
               </p>
             </div>
-            {isSimulationAdmin && activeLeague.currentRoundNumber >= activeLeague.totalRounds ? (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="primary"
+                variant="outline"
                 size="sm"
-                disabled={advanceSeasonMutation.isPending}
                 onClick={() => {
-                  advanceSeasonMutation.mutate();
+                  setRulesOpen((prev) => !prev);
                 }}
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {t.leagues.startNextSeasonBtn}
+                <Settings2 className="h-3.5 w-3.5" />
+                {isEs ? 'Reglas' : 'Rules'}
               </Button>
-            ) : null}
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  const others = (activeLeagueDetailQuery.data?.members ?? []).filter(
+                    (m) => m.userId !== user?.id,
+                  );
+                  setSuccessorUserId(others[0]?.userId ?? '');
+                  setLeaveOpen(true);
+                }}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {isEs ? 'Salir' : 'Leave'}
+              </Button>
+              {isSimulationAdmin && activeLeague.currentRoundNumber >= activeLeague.totalRounds ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={advanceSeasonMutation.isPending}
+                  onClick={() => {
+                    advanceSeasonMutation.mutate();
+                  }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {t.leagues.startNextSeasonBtn}
+                </Button>
+              ) : null}
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             {activeLeagueDetailQuery.isError ? (
@@ -395,16 +524,232 @@ export function LeaguesPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right tabular-nums">
-                      <p className="font-display font-bold text-primary">#{member.rank}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatStatNumber(member.fantasyPoints)} {t.common.dp}
-                      </p>
+                    <div className="flex shrink-0 flex-col items-end gap-1 text-right tabular-nums">
+                      <div>
+                        <p className="font-display font-bold text-primary">#{member.rank}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatStatNumber(member.fantasyPoints)} {t.common.dp}
+                        </p>
+                      </div>
+                      {activeLeague.userRole === 'PRESIDENT' && member.userId !== user?.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            title={isEs ? 'Ceder presidencia' : 'Transfer presidency'}
+                            onClick={() => {
+                              setMemberAction({
+                                type: 'transfer',
+                                userId: member.userId,
+                                username: member.username,
+                              });
+                            }}
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-primary"
+                          >
+                            <Crown className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title={isEs ? 'Expulsar mánager' : 'Kick manager'}
+                            onClick={() => {
+                              setMemberAction({
+                                type: 'kick',
+                                userId: member.userId,
+                                username: member.username,
+                              });
+                            }}
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:border-destructive/60 hover:text-destructive"
+                          >
+                            <UserMinus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 ))}
               </div>
             )}
+
+            {rulesOpen && activeLeagueDetailQuery.data ? (
+              <div className="space-y-3 rounded-lg border border-border bg-surface-deep/70 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold tracking-wider text-foreground uppercase">
+                      {isEs ? 'Configuración y reglas de la liga' : 'Commissioner League Rules'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {activeLeague.userRole === 'PRESIDENT'
+                        ? isEs
+                          ? 'Como presidente puedes ajustar el reglamento de la liga.'
+                          : 'As president you can adjust your league ruleset.'
+                        : isEs
+                          ? 'Solo el presidente puede modificar estas reglas.'
+                          : 'Only the league president can edit these settings.'}
+                    </p>
+                  </div>
+                  {activeLeague.userRole === 'PRESIDENT' && Object.keys(rulesDraft).length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={updateRulesMutation.isPending}
+                      onClick={() => {
+                        updateRulesMutation.mutate(rulesDraft);
+                      }}
+                    >
+                      {isEs ? 'Guardar reglas' : 'Save rules'}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {(() => {
+                  const currentRules: LeagueRulesConfig = {
+                    ...activeLeagueDetailQuery.data.rules,
+                    ...rulesDraft,
+                  };
+                  const canEdit = activeLeague.userRole === 'PRESIDENT';
+                  return (
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <label className="flex items-center justify-between gap-2 rounded border border-border bg-card px-3 py-2">
+                        <span>{isEs ? 'Playoffs Top 8' : 'Top-8 Playoffs'}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={currentRules.playoffsEnabled}
+                          onChange={(e) => {
+                            setRulesDraft((prev) => ({
+                              ...prev,
+                              playoffsEnabled: e.target.checked,
+                            }));
+                          }}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 rounded border border-border bg-card px-3 py-2">
+                        <span>{isEs ? 'Agentes libres' : 'Free Agents'}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={currentRules.waiversEnabled}
+                          onChange={(e) => {
+                            setRulesDraft((prev) => ({
+                              ...prev,
+                              waiversEnabled: e.target.checked,
+                            }));
+                          }}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 rounded border border-border bg-card px-3 py-2">
+                        <span>{isEs ? 'Auto-sustitutos' : 'Auto-Substitutes'}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={currentRules.autoSubEnabled}
+                          onChange={(e) => {
+                            setRulesDraft((prev) => ({
+                              ...prev,
+                              autoSubEnabled: e.target.checked,
+                            }));
+                          }}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 rounded border border-border bg-card px-3 py-2">
+                        <span>{isEs ? 'Planes tácticos' : 'Tactical Plans'}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={currentRules.tacticsEnabled}
+                          onChange={(e) => {
+                            setRulesDraft((prev) => ({
+                              ...prev,
+                              tacticsEnabled: e.target.checked,
+                            }));
+                          }}
+                        />
+                      </label>
+
+                      <label className="flex flex-col gap-1 rounded border border-border bg-card px-3 py-2">
+                        <span className="text-muted-foreground">
+                          {isEs ? 'Premio $/DP victoria' : 'Win reward $/DP'}
+                        </span>
+                        <input
+                          type="number"
+                          step={5000}
+                          min={25000}
+                          max={300000}
+                          disabled={!canEdit}
+                          value={currentRules.winRewardPerDp}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setRulesDraft((prev) => ({ ...prev, winRewardPerDp: val }));
+                            }
+                          }}
+                          className="rounded border border-border bg-surface-deep px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 rounded border border-border bg-card px-3 py-2">
+                        <span className="text-muted-foreground">
+                          {isEs ? 'Valor mín. traspaso (%)' : 'Min trade value (%)'}
+                        </span>
+                        <input
+                          type="number"
+                          min={30}
+                          max={90}
+                          disabled={!canEdit}
+                          value={currentRules.minTradeValuePercent}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setRulesDraft((prev) => ({ ...prev, minTradeValuePercent: val }));
+                            }
+                          }}
+                          className="rounded border border-border bg-surface-deep px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 rounded border border-border bg-card px-3 py-2">
+                        <span className="text-muted-foreground">
+                          {isEs ? 'Máx. contraofertas' : 'Max counter depth'}
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={8}
+                          disabled={!canEdit}
+                          value={currentRules.maxCounterofferDepth}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setRulesDraft((prev) => ({
+                                ...prev,
+                                maxCounterofferDepth: val,
+                              }));
+                            }
+                          }}
+                          className="rounded border border-border bg-surface-deep px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 rounded border border-border bg-card px-3 py-2">
+                        <span className="text-muted-foreground">
+                          {isEs ? 'Plazas entrenamiento' : 'Training slots'}
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={6}
+                          disabled={!canEdit}
+                          value={currentRules.maxTrainingSlots}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setRulesDraft((prev) => ({ ...prev, maxTrainingSlots: val }));
+                            }
+                          }}
+                          className="rounded border border-border bg-surface-deep px-2 py-1 text-xs"
+                        />
+                      </label>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : null}
 
             {activeLeague.userRole === 'PRESIDENT' &&
             (leagueInvitationsQuery.data ?? []).length > 0 ? (
@@ -531,6 +876,136 @@ export function LeaguesPage() {
             </Button>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={leaveOpen}
+        onClose={() => {
+          setLeaveOpen(false);
+        }}
+        title={isEs ? `Salir de ${activeLeague?.name ?? ''}` : `Leave ${activeLeague?.name ?? ''}`}
+        description={
+          activeLeague?.userRole === 'PRESIDENT'
+            ? isEs
+              ? 'Como presidente, debes elegir un sucesor si quedan otros mánagers humanos. Si eres el último miembro, la liga se eliminará.'
+              : 'As president, pick a successor if other human managers remain. If you are the last member, the league will be removed.'
+            : isEs
+              ? 'Tu franquicia pasará a ser controlada por la CPU. Tu cuenta no se verá afectada.'
+              : 'Your franchise will be handed over to CPU control. Your account stays intact.'
+        }
+      >
+        <div className="space-y-4">
+          {activeLeague?.userRole === 'PRESIDENT'
+            ? (() => {
+                const otherMembers = (activeLeagueDetailQuery.data?.members ?? []).filter(
+                  (m) => m.userId !== user?.id,
+                );
+                if (otherMembers.length === 0) {
+                  return (
+                    <p className="rounded border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                      {isEs
+                        ? 'Eres el único participante humano. Al salir, la liga se eliminará de forma permanente.'
+                        : 'You are the only human participant. Leaving will permanently delete this league.'}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="space-y-1.5">
+                    <label htmlFor="successor-select" className="text-xs font-semibold uppercase">
+                      {isEs ? 'Nuevo presidente' : 'Successor president'}
+                    </label>
+                    <select
+                      id="successor-select"
+                      value={successorUserId}
+                      onChange={(e) => {
+                        setSuccessorUserId(e.target.value);
+                      }}
+                      className="h-9 w-full rounded-md border border-border bg-surface-deep px-3 text-sm text-foreground"
+                    >
+                      {otherMembers.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.username} ({m.teamCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()
+            : null}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setLeaveOpen(false);
+              }}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={leaveLeagueMutation.isPending}
+              onClick={() => {
+                leaveLeagueMutation.mutate();
+              }}
+            >
+              {isEs ? 'Confirmar salida' : 'Confirm leave'}
+            </Button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={memberAction !== null}
+        onClose={() => {
+          setMemberAction(null);
+        }}
+        title={
+          memberAction?.type === 'kick'
+            ? isEs
+              ? `Expulsar a ${memberAction.username}`
+              : `Kick ${memberAction.username}`
+            : isEs
+              ? `Ceder presidencia a ${memberAction?.username ?? ''}`
+              : `Transfer presidency to ${memberAction?.username ?? ''}`
+        }
+        description={
+          memberAction?.type === 'kick'
+            ? isEs
+              ? 'El usuario dejará la liga y su equipo pasará a ser dirigido por la CPU.'
+              : 'This manager will be removed from the league and their team will switch to CPU control.'
+            : isEs
+              ? 'Pasarás a ser miembro normal y el usuario elegido tendrá permisos de presidente.'
+              : 'You will become a regular member and this manager will assume presidency.'
+        }
+      >
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setMemberAction(null);
+            }}
+          >
+            {t.common.cancel}
+          </Button>
+          <Button
+            variant={memberAction?.type === 'kick' ? 'danger' : 'primary'}
+            size="sm"
+            disabled={kickMemberMutation.isPending || transferPresidencyMutation.isPending}
+            onClick={() => {
+              if (!memberAction) return;
+              if (memberAction.type === 'kick') {
+                kickMemberMutation.mutate(memberAction.userId);
+              } else {
+                transferPresidencyMutation.mutate(memberAction.userId);
+              }
+            }}
+          >
+            {isEs ? 'Confirmar' : 'Confirm'}
+          </Button>
+        </div>
       </ModalDialog>
     </div>
   );

@@ -1,13 +1,27 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   type AuthUserDto,
   type CreateLeagueInput,
   createLeagueSchema,
+  type LeagueAlertsResponseDto,
   type LeagueSummaryDto,
+  type LeaveLeagueInput,
+  leaveLeagueSchema,
+  type TransferPresidencyInput,
+  transferPresidencySchema,
+  type UpdateLeagueRulesInput,
+  updateLeagueRulesSchema,
 } from '@dreamfive/shared';
 
-import { CurrentUser, LeagueMemberGuard, SessionAuthGuard } from '../../common/auth.guards.js';
+import {
+  CurrentMembership,
+  CurrentUser,
+  LeagueMemberGuard,
+  type LeagueMembershipContext,
+  LeaguePresidentGuard,
+  SessionAuthGuard,
+} from '../../common/auth.guards.js';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
 import { type LeagueDetailDto, LeaguesService } from './leagues.service.js';
 
@@ -38,5 +52,54 @@ export class LeaguesController {
     @CurrentUser() user: AuthUserDto,
   ): Promise<LeagueDetailDto> {
     return this.leaguesService.getLeagueDetail(leagueId, user.id);
+  }
+
+  @Patch(':leagueId/settings')
+  @UseGuards(LeaguePresidentGuard)
+  updateLeagueSettings(
+    @Param('leagueId') leagueId: string,
+    @Body(new ZodValidationPipe(updateLeagueRulesSchema)) body: UpdateLeagueRulesInput,
+  ) {
+    return this.leaguesService.updateLeagueRules(leagueId, body);
+  }
+
+  @Post(':leagueId/leave')
+  @UseGuards(LeagueMemberGuard)
+  leaveLeague(
+    @Param('leagueId') leagueId: string,
+    @CurrentUser() user: AuthUserDto,
+    @Body(new ZodValidationPipe(leaveLeagueSchema)) body: LeaveLeagueInput = {},
+  ) {
+    return this.leaguesService.leaveLeague(leagueId, user.id, body.successorUserId);
+  }
+
+  @Delete(':leagueId/members/:userId')
+  @UseGuards(LeaguePresidentGuard)
+  kickMember(
+    @Param('leagueId') leagueId: string,
+    @Param('userId') targetUserId: string,
+    @CurrentUser() user: AuthUserDto,
+  ) {
+    return this.leaguesService.kickMember(leagueId, user.id, targetUserId);
+  }
+
+  @Post(':leagueId/transfer-presidency')
+  @UseGuards(LeaguePresidentGuard)
+  transferPresidency(
+    @Param('leagueId') leagueId: string,
+    @CurrentUser() user: AuthUserDto,
+    @Body(new ZodValidationPipe(transferPresidencySchema)) body: TransferPresidencyInput,
+  ) {
+    return this.leaguesService.transferPresidency(leagueId, user.id, body.newPresidentUserId);
+  }
+
+  @Get(':leagueId/alerts')
+  @UseGuards(LeagueMemberGuard)
+  getLeagueAlerts(
+    @Param('leagueId') leagueId: string,
+    @CurrentUser() user: AuthUserDto,
+    @CurrentMembership() membership: LeagueMembershipContext,
+  ): Promise<LeagueAlertsResponseDto> {
+    return this.leaguesService.getActionableAlerts(leagueId, membership.leagueTeamId, user);
   }
 }

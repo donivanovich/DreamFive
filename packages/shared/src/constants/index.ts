@@ -39,6 +39,9 @@ export const SOCKET_EVENTS = {
   transferUpdated: 'league:transfer.updated',
   seasonRollover: 'league:season.rollover',
   mailUpdated: 'league:mail.updated',
+  chatMessage: 'league:chat.message',
+  waiverUpdated: 'league:waiver.updated',
+  leagueUpdated: 'league:rules.updated',
 } as const;
 
 export const REDIS_CHANNELS = {
@@ -290,5 +293,105 @@ export function parseLeagueScoringWeights(raw: unknown): ScoringWeightsConfig {
     minDivisor: readNum('minDivisor'),
     minMaxPoints: readNum('minMaxPoints'),
     minMaxMinutes: readNum('minMaxMinutes'),
+  };
+}
+
+export interface LeagueRulesConfig {
+  readonly playoffsEnabled: boolean;
+  readonly playoffQualifiers: 8;
+  readonly autoSubEnabled: boolean;
+  readonly autoSubOnQuestionable: boolean;
+  readonly maxTrainingSlots: number;
+  readonly minTradeValuePercent: number;
+  readonly tradeRejectionLockMatches: number;
+  readonly tradeAcquiredLockMatches: number;
+  readonly maxCounterofferDepth: number;
+  readonly winRewardPerDp: number;
+  readonly waiversEnabled: boolean;
+  readonly tacticsEnabled: boolean;
+  readonly rulesVersion: number;
+}
+
+export const DEFAULT_LEAGUE_RULES_CONFIG: LeagueRulesConfig = {
+  playoffsEnabled: true,
+  playoffQualifiers: 8,
+  autoSubEnabled: true,
+  autoSubOnQuestionable: false,
+  maxTrainingSlots: 3,
+  minTradeValuePercent: 50,
+  tradeRejectionLockMatches: 1,
+  tradeAcquiredLockMatches: 5,
+  maxCounterofferDepth: 5,
+  winRewardPerDp: 100_000,
+  waiversEnabled: true,
+  tacticsEnabled: true,
+  rulesVersion: 1,
+} as const;
+
+export function parseLeagueRulesConfig(raw: unknown): LeagueRulesConfig {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_LEAGUE_RULES_CONFIG;
+  }
+  const obj = raw as Record<string, unknown>;
+  const readBool = (key: keyof LeagueRulesConfig, fallback: boolean): boolean =>
+    typeof obj[key] === 'boolean' ? obj[key] : fallback;
+  const readInt = (
+    key: keyof LeagueRulesConfig,
+    fallback: number,
+    min: number,
+    max: number,
+  ): number => {
+    const val = obj[key];
+    return typeof val === 'number' && Number.isFinite(val)
+      ? Math.max(min, Math.min(max, Math.round(val)))
+      : fallback;
+  };
+  return {
+    playoffsEnabled: readBool('playoffsEnabled', DEFAULT_LEAGUE_RULES_CONFIG.playoffsEnabled),
+    playoffQualifiers: 8,
+    autoSubEnabled: readBool('autoSubEnabled', DEFAULT_LEAGUE_RULES_CONFIG.autoSubEnabled),
+    autoSubOnQuestionable: readBool(
+      'autoSubOnQuestionable',
+      DEFAULT_LEAGUE_RULES_CONFIG.autoSubOnQuestionable,
+    ),
+    maxTrainingSlots: readInt(
+      'maxTrainingSlots',
+      DEFAULT_LEAGUE_RULES_CONFIG.maxTrainingSlots,
+      1,
+      6,
+    ),
+    minTradeValuePercent: readInt(
+      'minTradeValuePercent',
+      DEFAULT_LEAGUE_RULES_CONFIG.minTradeValuePercent,
+      30,
+      90,
+    ),
+    tradeRejectionLockMatches: readInt(
+      'tradeRejectionLockMatches',
+      DEFAULT_LEAGUE_RULES_CONFIG.tradeRejectionLockMatches,
+      0,
+      5,
+    ),
+    tradeAcquiredLockMatches: readInt(
+      'tradeAcquiredLockMatches',
+      DEFAULT_LEAGUE_RULES_CONFIG.tradeAcquiredLockMatches,
+      0,
+      10,
+    ),
+    maxCounterofferDepth: readInt(
+      'maxCounterofferDepth',
+      DEFAULT_LEAGUE_RULES_CONFIG.maxCounterofferDepth,
+      1,
+      8,
+    ),
+    winRewardPerDp: readInt(
+      'winRewardPerDp',
+      DEFAULT_LEAGUE_RULES_CONFIG.winRewardPerDp,
+      25_000,
+      300_000,
+    ),
+    waiversEnabled: readBool('waiversEnabled', DEFAULT_LEAGUE_RULES_CONFIG.waiversEnabled),
+    tacticsEnabled: readBool('tacticsEnabled', DEFAULT_LEAGUE_RULES_CONFIG.tacticsEnabled),
+    rulesVersion: readInt('rulesVersion', DEFAULT_LEAGUE_RULES_CONFIG.rulesVersion, 1, 9999),
   };
 }

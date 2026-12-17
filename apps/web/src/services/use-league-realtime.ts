@@ -69,6 +69,9 @@ export function useLeagueRealtime(
     socket.on(SOCKET_EVENTS.transferUpdated, invalidateLeagueQueries);
     socket.on(SOCKET_EVENTS.seasonRollover, invalidateLeagueQueries);
     socket.on(SOCKET_EVENTS.mailUpdated, invalidateLeagueQueries);
+    socket.on(SOCKET_EVENTS.chatMessage, invalidateLeagueQueries);
+    socket.on(SOCKET_EVENTS.waiverUpdated, invalidateLeagueQueries);
+    socket.on(SOCKET_EVENTS.leagueUpdated, invalidateLeagueQueries);
 
     const handleVisibilityOrOnline = () => {
       if (document.visibilityState === 'visible') {

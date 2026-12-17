@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   formatCleanDecimal,
   LEAGUE_RULES,
+  type LineupAutoSubEntryDto,
+  parseLeagueRulesConfig,
   parseLeagueScoringWeights,
   type Position,
   PROVISIONAL_GAME_CONFIG,
@@ -32,6 +34,10 @@ import {
   type CreateLeagueMailInput,
   recordHumanTeamMailsInTx,
 } from './league-mail.js';
+import {
+  computeAndPersistSeasonAwardsInTx,
+  ensurePlayoffBracketProgressedInTx,
+} from './playoffs-and-awards.js';
 import { runAutonomousCpuTransfersInTx } from './transfer-engine.js';
 
 export interface SimulateSingleMatchResult {
@@ -109,18 +115,21 @@ export async function simulateSingleMatchInTx(
   });
 
   const scoringWeights = parseLeagueScoringWeights(match.league.scoringConfigJson);
+  const leagueRules = parseLeagueRulesConfig(match.league.rulesConfigJson);
   const simOutput = simulateBasketballMatch({
     homeTeam: {
       id: match.homeTeam.id,
       name: match.homeTeam.name,
       code: match.homeTeam.code,
       roster: homeRoster.map(mapPlayer),
+      tacticalPlan: leagueRules.tacticsEnabled ? match.homeTeam.tacticalPlan : 'BALANCED',
     },
     awayTeam: {
       id: match.awayTeam.id,
       name: match.awayTeam.name,
       code: match.awayTeam.code,
       roster: awayRoster.map(mapPlayer),
+      tacticalPlan: leagueRules.tacticsEnabled ? match.awayTeam.tacticalPlan : 'BALANCED',
     },
     seed: match.seed,
     scoringWeights,
@@ -377,6 +386,14 @@ export async function simulateSingleMatchInTx(
 
     let nextRole = existing.role;
     let nextOverall = existing.overallRating;
+    const attrPatch: Partial<{
+      offense: number;
+      defense: number;
+      playmaking: number;
+      rebounding: number;
+      athleticism: number;
+      iq: number;
+    }> = {};
 
     if (played) {
       const avgFp = nextGames > 0 ? nextTotalFp / nextGames : 0;
@@ -387,6 +404,7 @@ export async function simulateSingleMatchInTx(
           overallRating: existing.overallRating,
           avgFantasyPoints: avgFp,
           gamesPlayed: nextGames,
+          trainingFocus: existing.trainingFocus,
         },
         teamAlreadyHasSuperstar: teamSuperstarCount.get(existing.currentTeamId) ?? false,
         config: PROVISIONAL_GAME_CONFIG.progression,
@@ -394,6 +412,18 @@ export async function simulateSingleMatchInTx(
       });
       nextOverall = prog.newOverallRating;
       nextRole = prog.newRole;
+      if (prog.focusedAttribute && prog.focusedAttributeDelta > 0) {
+        const bump = (v: number) => Math.min(99, v + prog.focusedAttributeDelta);
+        if (prog.focusedAttribute === 'OFFENSE') attrPatch.offense = bump(existing.offense);
+        if (prog.focusedAttribute === 'DEFENSE') attrPatch.defense = bump(existing.defense);
+        if (prog.focusedAttribute === 'PLAYMAKING')
+          attrPatch.playmaking = bump(existing.playmaking);
+        if (prog.focusedAttribute === 'REBOUNDING')
+          attrPatch.rebounding = bump(existing.rebounding);
+        if (prog.focusedAttribute === 'ATHLETICISM')
+          attrPatch.athleticism = bump(existing.athleticism);
+        if (prog.focusedAttribute === 'IQ') attrPatch.iq = bump(existing.iq);
+      }
     }
 
     await tx.playerInstance.update({
@@ -409,6 +439,7 @@ export async function simulateSingleMatchInTx(
         seasonAstAvg: nextAstAvg,
         overallRating: nextOverall,
         role: nextRole,
+        ...attrPatch,
       },
     });
   }
@@ -476,11 +507,26 @@ export async function recalculateRoundStandingsInTx(
 
   const roundFpByTeam = new Map<string, number>();
 
+  const leagueRecord = await tx.league.findUnique({
+    where: { id: leagueId },
+    select: { rulesConfigJson: true },
+  });
+  const leagueRules = parseLeagueRulesConfig(leagueRecord?.rulesConfigJson);
+  const allPlayersById = new Map(allPlayers.map((p) => [p.id, p]));
+  const autoSubMails: CreateLeagueMailInput[] = [];
+
   for (const team of teams) {
     const savedLineup = effectiveLineupByTeam.get(team.id);
     const roster = rosterByTeam.get(team.id) ?? [];
 
     let starterIds: Record<Position, string | null>;
+    let backupIds: Record<Position, string | null> = {
+      PG: null,
+      SG: null,
+      SF: null,
+      PF: null,
+      C: null,
+    };
     if (savedLineup) {
       starterIds = {
         PG: savedLineup.pgPlayerId,
@@ -488,6 +534,13 @@ export async function recalculateRoundStandingsInTx(
         SF: savedLineup.sfPlayerId,
         PF: savedLineup.pfPlayerId,
         C: savedLineup.cPlayerId,
+      };
+      backupIds = {
+        PG: savedLineup.backupPgPlayerId,
+        SG: savedLineup.backupSgPlayerId,
+        SF: savedLineup.backupSfPlayerId,
+        PF: savedLineup.backupPfPlayerId,
+        C: savedLineup.backupCPlayerId,
       };
     } else if (roster.length >= 5) {
       const autoPick = pickDefaultLineupForTeam(
@@ -510,20 +563,80 @@ export async function recalculateRoundStandingsInTx(
     }
 
     let teamRoundFp = 0;
+    const autoSubLog: LineupAutoSubEntryDto[] = [];
     const breakdown: Record<
       string,
-      { playerId: string | null; playerName: string | null; fp: number }
+      { playerId: string | null; playerName: string | null; fp: number; autoSubbed?: boolean }
     > = {};
     for (const pos of slotPositions) {
-      const playerId = starterIds[pos];
-      const stat = playerId ? statByPlayerId.get(playerId) : undefined;
+      let playerId = starterIds[pos];
+      let stat = playerId ? statByPlayerId.get(playerId) : undefined;
+      let autoSubbed = false;
+
+      // F6: Auto-sustitución por lesión/sanción (o duda si la regla está activa) cuando el titular jugó 0 min
+      const backupId = backupIds[pos];
+      if (
+        leagueRules.autoSubEnabled &&
+        playerId &&
+        backupId &&
+        backupId !== playerId &&
+        (!stat || stat.minutes === 0)
+      ) {
+        const starterPlayer = allPlayersById.get(playerId);
+        const backupStat = statByPlayerId.get(backupId);
+        const backupPlayer = allPlayersById.get(backupId);
+        const isUnavailable =
+          !starterPlayer ||
+          starterPlayer.status === 'INJURED' ||
+          starterPlayer.status === 'SUSPENDED' ||
+          (leagueRules.autoSubOnQuestionable && starterPlayer.status === 'QUESTIONABLE') ||
+          stat?.minutes === 0;
+
+        if (isUnavailable && backupStat && backupStat.minutes > 0 && backupPlayer) {
+          autoSubLog.push({
+            position: pos,
+            originalPlayerId: playerId,
+            originalPlayerName: starterPlayer?.name ?? 'Titular',
+            substitutePlayerId: backupId,
+            substitutePlayerName: backupPlayer.name,
+            reason: starterPlayer?.status ?? 'INJURED',
+          });
+          playerId = backupId;
+          stat = backupStat;
+          autoSubbed = true;
+        }
+      }
+
       const fp = stat ? stat.fantasyPoints : 0;
       teamRoundFp += fp;
       breakdown[pos] = {
         playerId,
         playerName: stat?.player.name ?? null,
         fp: Math.round(fp * 10) / 10,
+        ...(autoSubbed ? { autoSubbed: true } : {}),
       };
+    }
+
+    if (autoSubLog.length > 0 && savedLineup?.roundNumber === roundNumber) {
+      await tx.lineup.update({
+        where: { id: savedLineup.id },
+        data: { autoSubLogJson: autoSubLog as unknown as Prisma.InputJsonValue },
+      });
+      if (!team.isCpuControlled) {
+        const summary = autoSubLog
+          .map((e) => `${e.position}: ${e.originalPlayerName} → ${e.substitutePlayerName}`)
+          .join(', ');
+        autoSubMails.push({
+          leagueId,
+          seasonId,
+          leagueTeamId: team.id,
+          roundNumber,
+          category: 'AUTO_SUB',
+          subject: `Auto-Substitute Applied (R${String(roundNumber)})`,
+          body: `Your nominated backup(s) stepped in automatically for Round ${String(roundNumber)}: ${summary}.`,
+          metadata: { substitutions: autoSubLog },
+        });
+      }
     }
 
     teamRoundFp = Math.round(teamRoundFp * 10) / 10;
@@ -552,6 +665,10 @@ export async function recalculateRoundStandingsInTx(
         breakdownJson: breakdown,
       },
     });
+  }
+
+  if (autoSubMails.length > 0) {
+    await recordHumanTeamMailsInTx(tx, autoSubMails);
   }
 
   const allSeasonScores = await tx.fantasyScore.findMany({
@@ -930,6 +1047,11 @@ async function finalizeRoundCompletionInTx(
             sfPlayerId: l.sfPlayerId,
             pfPlayerId: l.pfPlayerId,
             cPlayerId: l.cPlayerId,
+            backupPgPlayerId: l.backupPgPlayerId,
+            backupSgPlayerId: l.backupSgPlayerId,
+            backupSfPlayerId: l.backupSfPlayerId,
+            backupPfPlayerId: l.backupPfPlayerId,
+            backupCPlayerId: l.backupCPlayerId,
             isLocked: false,
           },
         });
@@ -959,12 +1081,26 @@ async function finalizeRoundCompletionInTx(
       },
     });
     if (remainingScheduled === 0) {
-      seasonCompleted = true;
-      await ageActivePlayersIfNeededInTx(tx, {
+      const seasonMeta = await tx.season.findUnique({
+        where: { id: season.id },
+        select: { seasonNumber: true, name: true },
+      });
+      const poProgress = await ensurePlayoffBracketProgressedInTx(tx, {
         leagueId,
         seasonId: season.id,
-        alreadyAged: season.playersAged,
+        seasonNumber: seasonMeta?.seasonNumber ?? 1,
+        seasonName: seasonMeta?.name ?? 'Season',
+        totalRounds: season.totalRounds,
+        ...(params.latestClockAt ? { latestClockAt: params.latestClockAt } : {}),
       });
+      if (poProgress.seasonCompleted) {
+        seasonCompleted = true;
+        await ageActivePlayersIfNeededInTx(tx, {
+          leagueId,
+          seasonId: season.id,
+          alreadyAged: season.playersAged,
+        });
+      }
     }
   }
 
@@ -1674,11 +1810,20 @@ export async function advanceSeasonForLeague(
         orderBy: { rank: 'asc' },
       });
 
+      await computeAndPersistSeasonAwardsInTx(tx, {
+        leagueId: params.leagueId,
+        seasonId: currentSeason.id,
+        seasonNumber: currentSeason.seasonNumber,
+        seasonName: currentSeason.name,
+      });
+
       const now = new Date();
       await tx.season.update({
         where: { id: currentSeason.id },
         data: {
           status: 'COMPLETED',
+          phase: 'COMPLETED',
+          championTeamId: currentSeason.championTeamId ?? prevStandings[0]?.leagueTeamId ?? null,
           endedAt: now,
         },
       });

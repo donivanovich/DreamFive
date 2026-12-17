@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { AVAILABILITY_STATUSES, MARKET_MODES, PLAYER_ROLES, POSITIONS } from '../enums/index.js';
+import {
+  AVAILABILITY_STATUSES,
+  MARKET_MODES,
+  PLAYER_ROLES,
+  POSITIONS,
+  TACTICAL_PLANS,
+  TRAINING_FOCUSES,
+} from '../enums/index.js';
 
 const normalizedEmailSchema = z
   .string()
@@ -109,6 +116,11 @@ export const updateLineupSchema = z.object({
   sfPlayerId: z.string().min(1),
   pfPlayerId: z.string().min(1),
   cPlayerId: z.string().min(1),
+  backupPgPlayerId: z.string().min(1).nullable().optional(),
+  backupSgPlayerId: z.string().min(1).nullable().optional(),
+  backupSfPlayerId: z.string().min(1).nullable().optional(),
+  backupPfPlayerId: z.string().min(1).nullable().optional(),
+  backupCPlayerId: z.string().min(1).nullable().optional(),
 });
 
 const cashMillionsSchema = z
@@ -185,4 +197,59 @@ export const updateScoringConfigSchema = z.object({
   minDivisor: z.number().int().min(1).max(48).optional(),
   minMaxPoints: z.number().min(0).max(20).optional(),
   minMaxMinutes: z.number().int().min(1).max(60).optional(),
+});
+
+// --- F2: Planes de desarrollo / entrenamiento --------------------------------
+export const updateTrainingFocusSchema = z.object({
+  trainingFocus: z.enum(TRAINING_FOCUSES).nullable(),
+});
+
+// --- F4: Agencia libre y waivers ---------------------------------------------
+export const signFreeAgentSchema = z.object({
+  dropPlayerInstanceId: z.string().min(1),
+  bidMillions: cashMillionsSchema.optional(),
+});
+
+// --- F5: Contraofertas en traspasos ------------------------------------------
+export const counterTransferOfferSchema = z.object({
+  offeredPlayerIds: z.array(z.string().min(1)).max(18),
+  requestedPlayerIds: z.array(z.string().min(1)).min(1).max(18),
+  cashOfferedMillions: cashMillionsSchema,
+  cashRequestedMillions: cashMillionsSchema,
+  note: z.string().trim().max(240).optional(),
+});
+
+// --- F7: Plan táctico del equipo ---------------------------------------------
+export const updateTacticalPlanSchema = z.object({
+  tacticalPlan: z.enum(TACTICAL_PLANS),
+});
+
+// --- F8: Reglas configurables por el presidente ------------------------------
+export const updateLeagueRulesSchema = z.object({
+  marketMode: z.enum(MARKET_MODES).optional(),
+  playoffsEnabled: z.boolean().optional(),
+  autoSubEnabled: z.boolean().optional(),
+  autoSubOnQuestionable: z.boolean().optional(),
+  maxTrainingSlots: z.number().int().min(1).max(6).optional(),
+  minTradeValuePercent: z.number().int().min(30).max(90).optional(),
+  tradeRejectionLockMatches: z.number().int().min(0).max(5).optional(),
+  tradeAcquiredLockMatches: z.number().int().min(0).max(10).optional(),
+  maxCounterofferDepth: z.number().int().min(1).max(8).optional(),
+  winRewardPerDp: z.number().int().min(25_000).max(300_000).optional(),
+  waiversEnabled: z.boolean().optional(),
+  tacticsEnabled: z.boolean().optional(),
+});
+
+// --- F9: Chat de liga --------------------------------------------------------
+export const sendLeagueChatMessageSchema = z.object({
+  content: z.string().trim().min(1).max(500),
+});
+
+// --- F10: Gestión de miembros de liga ----------------------------------------
+export const leaveLeagueSchema = z.object({
+  successorUserId: z.string().min(1).optional(),
+});
+
+export const transferPresidencySchema = z.object({
+  newPresidentUserId: z.string().min(1),
 });

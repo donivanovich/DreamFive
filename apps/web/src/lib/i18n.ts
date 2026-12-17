@@ -61,6 +61,7 @@ export const TRANSLATIONS = {
       rejectedStatus: 'Rejected',
       expiredStatus: 'Expired',
       cancelledStatus: 'Withdrawn',
+      counteredStatus: 'Countered',
       scheduledMatch: 'Scheduled',
       liveMatch: 'Live',
       finalMatch: 'Final',
@@ -80,6 +81,8 @@ export const TRANSLATIONS = {
       transfers: 'Transfers',
       matches: 'Matches',
       rankings: 'Standings',
+      analytics: 'Analytics',
+      chat: 'Chat',
       mail: 'Mail',
       profile: 'Profile',
       settings: 'Settings',
@@ -719,6 +722,10 @@ export const TRANSLATIONS = {
       catLabelRetirement: 'Retirement & Rookie',
       catLabelSeason: 'Season Report',
       catLabelPresidentPromotion: 'Presidency',
+      catLabelAwards: 'Season Awards',
+      catLabelAutoSub: 'Auto-Substitute',
+      catLabelWaiver: 'Free Agency',
+      catLabelPlayoffs: 'Playoffs',
       openMatchesBtn: 'View Matches',
       openTransfersBtn: 'Open Transfers',
       openLineupBtn: 'Manage Lineup',
@@ -808,6 +815,7 @@ export const TRANSLATIONS = {
       rejectedStatus: 'Rechazada',
       expiredStatus: 'Expirada',
       cancelledStatus: 'Retirada',
+      counteredStatus: 'Contrafertada',
       scheduledMatch: 'Programado',
       liveMatch: 'En juego',
       finalMatch: 'Final',
@@ -827,6 +835,8 @@ export const TRANSLATIONS = {
       transfers: 'Traspasos',
       matches: 'Partidos',
       rankings: 'Clasificación',
+      analytics: 'Estadísticas',
+      chat: 'Chat',
       mail: 'Correo',
       profile: 'Perfil',
       settings: 'Ajustes',
@@ -1455,6 +1465,10 @@ export const TRANSLATIONS = {
       catLabelRetirement: 'Retirada y rookie',
       catLabelSeason: 'Temporada',
       catLabelPresidentPromotion: 'Presidencia',
+      catLabelAwards: 'Premios',
+      catLabelAutoSub: 'Suplente automático',
+      catLabelWaiver: 'Agente libre',
+      catLabelPlayoffs: 'Playoffs',
       openMatchesBtn: 'Ver partidos',
       openTransfersBtn: 'Ir a traspasos',
       openLineupBtn: 'Ir a alineación',
@@ -1552,6 +1566,7 @@ export function translateTradeStatus(
   if (status === 'REJECTED' || status === 'Rechazada') return c.rejectedStatus;
   if (status === 'EXPIRED') return c.expiredStatus;
   if (status === 'CANCELLED') return c.cancelledStatus;
+  if (status === 'COUNTERED') return c.counteredStatus;
   return c.pendingStatus;
 }
 

@@ -132,12 +132,14 @@ export interface TradeOffer {
   readonly counterpartyHandle: string;
   readonly counterpartyTeam: string;
   readonly counterpartyCode: string;
+  readonly counterpartyTeamId?: string;
+  readonly counterChainDepth?: number;
   readonly dateLabel: string;
   readonly offeredPlayers: readonly TradePlayerRef[];
   readonly requestedPlayers: readonly TradePlayerRef[];
   readonly cashOfferedMillions: number;
   readonly cashRequestedMillions: number;
-  readonly status: 'Pendiente' | 'Aceptada' | 'Rechazada';
+  readonly status: 'Pendiente' | 'Aceptada' | 'Rechazada' | 'Contraoferta';
 }
 
 export interface LeagueData {

@@ -17,6 +17,7 @@ import {
 } from '@dreamfive/simulation-engine';
 
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { ensureFreeAgentPoolSeededInTx } from './free-agents-engine.js';
 
 const SPANISH_MONTH_NAMES = [
   'Enero',
@@ -504,6 +505,11 @@ export async function instantiateLeagueInTx(
       cPlayerId: initialLineup.cPlayerId,
       isLocked: false,
     },
+  });
+
+  await ensureFreeAgentPoolSeededInTx(tx, {
+    leagueId,
+    simulationSeed,
   });
 
   return {

@@ -642,3 +642,40 @@ export function generateInitialUniverseCatalog(
     players,
   };
 }
+
+/**
+ * Genera de forma determinista una bolsa inicial de agentes libres para una liga
+ * (4 por posición: 20 jugadores con roles variados entre STARTER, ROTATION, ROOKIE y BENCH).
+ */
+export function generateFreeAgentPoolBlueprints(params: {
+  readonly seed: string;
+  readonly existingNames: Iterable<string>;
+  readonly countPerPosition?: number;
+}): readonly CatalogPlayerBlueprint[] {
+  const rng = createSeededRng(params.seed);
+  const usedNames = new Set(params.existingNames);
+  const positions: readonly EnginePosition[] = ['PG', 'SG', 'SF', 'PF', 'C'];
+  const roleCycle: readonly EnginePlayerRole[] = ['STARTER', 'ROTATION', 'ROOKIE', 'BENCH'];
+  const countPerPos = params.countPerPosition ?? 4;
+  const agents: CatalogPlayerBlueprint[] = [];
+
+  for (const position of positions) {
+    for (let i = 0; i < countPerPos; i += 1) {
+      const role = roleCycle[i % roleCycle.length] ?? 'ROTATION';
+      agents.push(
+        buildGeneratedPlayerBlueprint({
+          rng,
+          usedNames,
+          teamCode: 'FA',
+          position,
+          role,
+          teamStrengthBias: rng.nextInt(-2, 2),
+          slotIndex: i,
+          slugPrefix: 'fa',
+        }),
+      );
+    }
+  }
+
+  return agents;
+}

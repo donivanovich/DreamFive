@@ -6,6 +6,7 @@ import type {
   EnginePlayerInput,
   EnginePlayerRole,
   EngineScoringWeights,
+  EngineTacticalPlan,
   EngineTeamInput,
   SimulatedMatchEvent,
   SimulatedPlayerBox,
@@ -22,15 +23,92 @@ const ROLE_MINUTE_WEIGHT: Record<EnginePlayerRole, number> = {
   BENCH: 5,
 };
 
+interface TacticalModifiers {
+  readonly starterMinuteBonus: number;
+  readonly ptsMult: number;
+  readonly rebMult: number;
+  readonly astMult: number;
+  readonly stlBlkMult: number;
+  readonly tovMult: number;
+  readonly pfMult: number;
+  readonly varianceMult: number;
+  readonly injuryMult: number;
+  readonly oppPtsMult: number;
+}
+
+const TACTICAL_MODIFIERS: Record<EngineTacticalPlan, TacticalModifiers> = {
+  BALANCED: {
+    starterMinuteBonus: 5,
+    ptsMult: 1,
+    rebMult: 1,
+    astMult: 1,
+    stlBlkMult: 1,
+    tovMult: 1,
+    pfMult: 1,
+    varianceMult: 1,
+    injuryMult: 1,
+    oppPtsMult: 1,
+  },
+  FAST_PACE: {
+    starterMinuteBonus: 5,
+    ptsMult: 1.07,
+    rebMult: 1.03,
+    astMult: 1.08,
+    stlBlkMult: 1.04,
+    tovMult: 1.12,
+    pfMult: 1.05,
+    varianceMult: 1.05,
+    injuryMult: 1.05,
+    oppPtsMult: 1.04,
+  },
+  LOCKDOWN_DEFENSE: {
+    starterMinuteBonus: 5,
+    ptsMult: 0.96,
+    rebMult: 1.04,
+    astMult: 0.97,
+    stlBlkMult: 1.18,
+    tovMult: 0.96,
+    pfMult: 1.1,
+    varianceMult: 0.95,
+    injuryMult: 1.03,
+    oppPtsMult: 0.94,
+  },
+  PERIMETER_SHOOTING: {
+    starterMinuteBonus: 5,
+    ptsMult: 1.06,
+    rebMult: 0.94,
+    astMult: 1.04,
+    stlBlkMult: 0.96,
+    tovMult: 1.03,
+    pfMult: 0.97,
+    varianceMult: 1.25,
+    injuryMult: 0.98,
+    oppPtsMult: 1.02,
+  },
+  SHORT_ROTATION: {
+    starterMinuteBonus: 10,
+    ptsMult: 1.03,
+    rebMult: 1.02,
+    astMult: 1.02,
+    stlBlkMult: 1.02,
+    tovMult: 1.04,
+    pfMult: 1.05,
+    varianceMult: 1,
+    injuryMult: 1.18,
+    oppPtsMult: 0.99,
+  },
+};
+
 function chooseRotationMinutes(params: {
   readonly roster: readonly EnginePlayerInput[];
   readonly totalTeamMinutes: number;
+  readonly starterMinuteBonus: number;
   readonly rng: DeterministicRng;
 }): {
   readonly starterIds: ReadonlySet<string>;
   readonly minutesById: ReadonlyMap<string, number>;
 } {
-  const { roster, totalTeamMinutes, rng } = params;
+  const { roster, totalTeamMinutes, starterMinuteBonus, rng } = params;
 
   const eligible = roster.filter(
     (player) =>
@@ -75,7 +153,7 @@ function chooseRotationMinutes(params: {
     }
 
     const base = ROLE_MINUTE_WEIGHT[player.role];
-    const starterBonus = starterIds.has(player.id) ? 5 : 0;
+    const starterBonus = starterIds.has(player.id) ? starterMinuteBonus : 0;
     const coachTweak = rng.nextRange(0.72, 1.32);
     const rookieOpportunity =
       player.role === 'ROOKIE' && rng.nextFloat() < 0.25 ? rng.nextRange(5, 11) : 0;
@@ -129,6 +207,7 @@ function chooseRotationMinutes(params: {
 function generateTeamBoxes(params: {
   readonly team: EngineTeamInput;
   readonly opponentStrength: number;
+  readonly opponentTacticalPlan: EngineTacticalPlan;
   readonly isHome: boolean;
   readonly totalTeamMinutes: number;
   readonly scoringWeights: EngineScoringWeights;
@@ -138,12 +217,24 @@ function generateTeamBoxes(params: {
   readonly boxes: readonly SimulatedPlayerBox[];
   readonly events: readonly SimulatedMatchEvent[];
 } {
-  const { team, opponentStrength, isHome, totalTeamMinutes, scoringWeights, injuryConfig, rng } =
-    params;
+  const {
+    team,
+    opponentStrength,
+    opponentTacticalPlan,
+    isHome,
+    totalTeamMinutes,
+    scoringWeights,
+    injuryConfig,
+    rng,
+  } = params;
+
+  const mods = TACTICAL_MODIFIERS[team.tacticalPlan ?? 'BALANCED'];
+  const oppMods = TACTICAL_MODIFIERS[opponentTacticalPlan];
 
   const { starterIds, minutesById } = chooseRotationMinutes({
     roster: team.roster,
     totalTeamMinutes,
+    starterMinuteBonus: mods.starterMinuteBonus,
     rng,
   });
 
@@ -151,14 +242,21 @@ function generateTeamBoxes(params: {
   const boxes: SimulatedPlayerBox[] = [];
 
   const homeBoost = isHome ? 0.03 : 0;
-  const teamVariance = rng.nextGaussian() * 0.07;
+  const teamVariance = rng.nextGaussian() * 0.07 * mods.varianceMult;
+  const effectiveInjuryConfig: EngineInjuryConfig =
+    mods.injuryMult === 1
+      ? injuryConfig
+      : {
+          ...injuryConfig,
+          baseInjuryChancePerGame: injuryConfig.baseInjuryChancePerGame * mods.injuryMult,
+        };
 
   for (const player of team.roster) {
     const plannedMinutes = Math.min(48, minutesById.get(player.id) ?? 0);
     const discipline = evaluateInGameDiscipline({
       player,
       minutesPlayed: plannedMinutes,
-      config: injuryConfig,
+      config: effectiveInjuryConfig,
       rng,
     });
 
@@ -204,18 +302,23 @@ function generateTeamBoxes(params: {
     );
     const perMinuteSkill =
       (0.09 + (player.offense / 100) * 0.45 + homeBoost * 0.65 + teamVariance * 0.65) * oppFactor;
-    const hotHand = rng.nextGaussian() * 0.11;
+    const hotHand = rng.nextGaussian() * 0.11 * mods.varianceMult;
 
-    const ptsRate = Math.max(0.08, perMinuteSkill + hotHand);
-    const rebRate = Math.max(0.03, 0.085 + (player.rebounding / 100) * 0.24);
-    const astRate = Math.max(0.02, 0.045 + (player.playmaking / 100) * 0.23);
-    const stlRate = Math.max(0.006, 0.015 + (player.defense / 100) * 0.04);
+    const ptsRate = Math.max(0.08, (perMinuteSkill + hotHand) * mods.ptsMult * oppMods.oppPtsMult);
+    const rebRate = Math.max(0.03, (0.085 + (player.rebounding / 100) * 0.24) * mods.rebMult);
+    const astRate = Math.max(0.02, (0.045 + (player.playmaking / 100) * 0.23) * mods.astMult);
+    const stlRate = Math.max(0.006, (0.015 + (player.defense / 100) * 0.04) * mods.stlBlkMult);
     const blkRate = Math.max(
       0.004,
-      (player.position === 'C' || player.position === 'PF' ? 0.045 : 0.014) * (player.defense / 80),
+      (player.position === 'C' || player.position === 'PF' ? 0.045 : 0.014) *
+        (player.defense / 80) *
+        mods.stlBlkMult,
     );
-    const tovRate = Math.max(0.015, 0.075 - (player.iq / 100) * 0.03);
-    const pfRate = Math.max(0.04, 0.092 - (player.iq / 100) * 0.02 + rng.nextRange(-0.012, 0.025));
+    const tovRate = Math.max(0.015, (0.075 - (player.iq / 100) * 0.03) * mods.tovMult);
+    const pfRate = Math.max(
+      0.04,
+      (0.092 - (player.iq / 100) * 0.02 + rng.nextRange(-0.012, 0.025)) * mods.pfMult,
+    );
     const roleDisciplineScale = injuryConfig.ejectionChanceByRole[player.role] / 0.008;
     const tfRate = 0.0022 * roleDisciplineScale;
     const ft1Rate = 0.0007 * roleDisciplineScale;
@@ -429,6 +532,7 @@ export function simulateBasketballMatch(params: {
   const homeSim = generateTeamBoxes({
     team: homeTeam,
     opponentStrength: awayStrength,
+    opponentTacticalPlan: awayTeam.tacticalPlan ?? 'BALANCED',
     isHome: true,
     totalTeamMinutes: 240,
     scoringWeights,
@@ -439,6 +543,7 @@ export function simulateBasketballMatch(params: {
   const awaySim = generateTeamBoxes({
     team: awayTeam,
     opponentStrength: homeStrength,
+    opponentTacticalPlan: homeTeam.tacticalPlan ?? 'BALANCED',
     isHome: false,
     totalTeamMinutes: 240,
     scoringWeights,

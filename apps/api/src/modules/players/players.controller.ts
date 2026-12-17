@@ -1,8 +1,19 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import type { AvailabilityStatus, PlayerRole, Position } from '@dreamfive/shared';
+import {
+  type AvailabilityStatus,
+  type PlayerRole,
+  type Position,
+  type UpdateTrainingFocusInput,
+  updateTrainingFocusSchema,
+} from '@dreamfive/shared';
 
-import { LeagueMemberGuard } from '../../common/auth.guards.js';
+import {
+  CurrentMembership,
+  LeagueMemberGuard,
+  type LeagueMembershipContext,
+} from '../../common/auth.guards.js';
+import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
 import { PlayersService } from './players.service.js';
 
 @ApiTags('players')
@@ -54,7 +65,26 @@ export class PlayersController {
   }
 
   @Get(':playerId')
-  getPlayerDetail(@Param('leagueId') leagueId: string, @Param('playerId') playerId: string) {
-    return this.playersService.getPlayerDetail(leagueId, playerId);
+  getPlayerDetail(
+    @Param('leagueId') leagueId: string,
+    @Param('playerId') playerId: string,
+    @Query('seasonId') seasonId?: string,
+  ) {
+    return this.playersService.getPlayerDetail(leagueId, playerId, seasonId);
+  }
+
+  @Patch(':playerId/training')
+  updateTrainingFocus(
+    @Param('leagueId') leagueId: string,
+    @Param('playerId') playerId: string,
+    @CurrentMembership() membership: LeagueMembershipContext,
+    @Body(new ZodValidationPipe(updateTrainingFocusSchema)) body: UpdateTrainingFocusInput,
+  ) {
+    return this.playersService.updateTrainingFocus({
+      leagueId,
+      leagueTeamId: membership.leagueTeamId,
+      playerId,
+      trainingFocus: body.trainingFocus,
+    });
   }
 }

@@ -1,12 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@dreamfive/database';
 import {
   type AvailabilityStatus,
+  parseLeagueRulesConfig,
   parseLeagueScoringWeights,
   type PlayerDetailResponseDto,
   type PlayerInstanceDto,
   type PlayerRole,
   type Position,
+  type TrainingFocus,
 } from '@dreamfive/shared';
 import { calculatePlayerDreamPointsBreakdown } from '@dreamfive/simulation-engine';
 
@@ -106,8 +113,12 @@ export class PlayersService {
     };
   }
 
-  async getPlayerDetail(leagueId: string, playerId: string): Promise<PlayerDetailResponseDto> {
-    const [player, league, activeSeason] = await Promise.all([
+  async getPlayerDetail(
+    leagueId: string,
+    playerId: string,
+    seasonId?: string,
+  ): Promise<PlayerDetailResponseDto> {
+    const [player, league, targetSeason] = await Promise.all([
       this.prisma.client.playerInstance.findFirst({
         where: { id: playerId, leagueId },
         include: { currentTeam: { select: { name: true, code: true } } },
@@ -116,11 +127,16 @@ export class PlayersService {
         where: { id: leagueId },
         select: { scoringConfigJson: true },
       }),
-      this.prisma.client.season.findFirst({
-        where: { leagueId, status: 'ACTIVE' },
-        orderBy: { seasonNumber: 'desc' },
-        select: { id: true },
-      }),
+      seasonId
+        ? this.prisma.client.season.findFirst({
+            where: { id: seasonId, leagueId },
+            select: { id: true },
+          })
+        : this.prisma.client.season.findFirst({
+            where: { leagueId, status: 'ACTIVE' },
+            orderBy: { seasonNumber: 'desc' },
+            select: { id: true },
+          }),
     ]);
 
     if (!player) {
@@ -134,7 +150,7 @@ export class PlayersService {
         where: {
           leagueId,
           playerInstanceId: player.id,
-          ...(activeSeason ? { seasonId: activeSeason.id } : {}),
+          ...(targetSeason ? { seasonId: targetSeason.id } : {}),
         },
         include: {
           team: { select: { code: true } },
@@ -235,5 +251,58 @@ export class PlayersService {
         recordedAt: h.recordedAt.toISOString(),
       })),
     };
+  }
+
+  async updateTrainingFocus(params: {
+    readonly leagueId: string;
+    readonly leagueTeamId: string;
+    readonly playerId: string;
+    readonly trainingFocus: TrainingFocus | null;
+  }): Promise<PlayerInstanceDto> {
+    const [league, player] = await Promise.all([
+      this.prisma.client.league.findUnique({
+        where: { id: params.leagueId },
+        select: { rulesConfigJson: true },
+      }),
+      this.prisma.client.playerInstance.findFirst({
+        where: { id: params.playerId, leagueId: params.leagueId, isRetired: false },
+        include: { currentTeam: { select: { name: true, code: true } } },
+      }),
+    ]);
+
+    if (!player) {
+      throw new NotFoundException('Jugador no encontrado en esta liga.');
+    }
+    if (player.currentTeamId !== params.leagueTeamId) {
+      throw new ForbiddenException('Solo puedes asignar planes de entrenamiento a tu plantilla.');
+    }
+
+    if (params.trainingFocus !== null && player.trainingFocus === null) {
+      const rules = parseLeagueRulesConfig(league?.rulesConfigJson);
+      const activeCount = await this.prisma.client.playerInstance.count({
+        where: {
+          leagueId: params.leagueId,
+          currentTeamId: params.leagueTeamId,
+          isRetired: false,
+          trainingFocus: { not: null },
+        },
+      });
+      if (activeCount >= rules.maxTrainingSlots) {
+        throw new BadRequestException(
+          `Ya tienes ${String(activeCount)}/${String(rules.maxTrainingSlots)} plazas de entrenamiento ocupadas. Libera una antes de asignar otra.`,
+        );
+      }
+    }
+
+    const updated = await this.prisma.client.playerInstance.update({
+      where: { id: player.id },
+      data: {
+        trainingFocus: params.trainingFocus,
+        trainingAssignedAt: params.trainingFocus ? new Date() : null,
+      },
+      include: { currentTeam: { select: { name: true, code: true } } },
+    });
+
+    return toPlayerInstanceDto(updated);
   }
 }

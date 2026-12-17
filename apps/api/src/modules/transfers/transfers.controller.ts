@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   type AuthUserDto,
+  type CounterTransferOfferInput,
+  counterTransferOfferSchema,
   type CreateTransferOfferInput,
   createTransferOfferSchema,
   type RespondTransferOfferInput,
@@ -103,6 +105,22 @@ export class TransfersController {
       callerTeamId: membership.leagueTeamId,
       action: 'REJECT',
       ...(body.note ? { note: body.note } : {}),
+    });
+  }
+
+  @Post(':offerId/counter')
+  @UseGuards(RateLimitGuard)
+  counterOffer(
+    @Param('leagueId') leagueId: string,
+    @Param('offerId') offerId: string,
+    @CurrentUser() user: AuthUserDto,
+    @Body(new ZodValidationPipe(counterTransferOfferSchema)) body: CounterTransferOfferInput,
+  ) {
+    return this.transfersService.counterOffer({
+      leagueId,
+      userId: user.id,
+      parentOfferId: offerId,
+      input: body,
     });
   }
 

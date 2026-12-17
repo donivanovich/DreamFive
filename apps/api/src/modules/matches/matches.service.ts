@@ -63,6 +63,8 @@ export class MatchesService {
       items: rows.map((m) => ({
         id: m.id,
         roundNumber: m.roundNumber,
+        stage: m.stage,
+        bracketSlot: m.bracketSlot,
         scheduledAt: m.scheduledAt.toISOString(),
         simulatedAt: m.simulatedAt?.toISOString() ?? null,
         status: m.status,
@@ -110,6 +112,8 @@ export class MatchesService {
       match: {
         id: match.id,
         roundNumber: match.roundNumber,
+        stage: match.stage,
+        bracketSlot: match.bracketSlot,
         scheduledAt: match.scheduledAt.toISOString(),
         simulatedAt: match.simulatedAt?.toISOString() ?? null,
         status: match.status,

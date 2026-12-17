@@ -10,10 +10,11 @@ import { formatMillions } from '@/lib/formatters';
 import { translateTradeStatus } from '@/lib/i18n';
 import type { TradeOffer } from '@/types/fantasy';
 
-const STATUS_BADGE: Record<TradeOffer['status'], 'warning' | 'success' | 'danger'> = {
+const STATUS_BADGE: Record<TradeOffer['status'], 'warning' | 'success' | 'danger' | 'info'> = {
   Pendiente: 'warning',
   Aceptada: 'success',
   Rechazada: 'danger',
+  Contraoferta: 'info',
 };
 
 export function TradeOfferCard({
@@ -22,6 +23,7 @@ export function TradeOfferCard({
   busy = false,
   onAccept,
   onReject,
+  onCounter,
   onWithdraw,
 }: {
   readonly offer: TradeOffer;
@@ -29,6 +31,7 @@ export function TradeOfferCard({
   readonly busy?: boolean;
   readonly onAccept?: () => void;
   readonly onReject?: () => void;
+  readonly onCounter?: () => void;
   readonly onWithdraw?: () => void;
 }) {
   const { getTriggerProps, inspectPlayer } = usePlayerContextMenu();
@@ -52,9 +55,18 @@ export function TradeOfferCard({
               <p className="truncate text-[11px] text-muted-foreground">{offer.dateLabel}</p>
             </div>
           </div>
-          <Badge variant={STATUS_BADGE[resolvedStatus]}>
-            {translateTradeStatus(resolvedStatus, language)}
-          </Badge>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {offer.counterChainDepth && offer.counterChainDepth > 0 ? (
+              <Badge variant="info">
+                {language === 'es'
+                  ? `Contraoferta #${String(offer.counterChainDepth)}`
+                  : `Counter #${String(offer.counterChainDepth)}`}
+              </Badge>
+            ) : null}
+            <Badge variant={STATUS_BADGE[resolvedStatus]}>
+              {translateTradeStatus(resolvedStatus, language)}
+            </Badge>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-3">
@@ -135,11 +147,16 @@ export function TradeOfferCard({
           </div>
         </div>
 
-        {resolvedStatus === 'Pendiente' && (onAccept || onReject || onWithdraw) ? (
+        {resolvedStatus === 'Pendiente' && (onAccept || onReject || onCounter || onWithdraw) ? (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-2.5 sm:pt-3">
             {onReject ? (
               <Button variant="danger" size="sm" disabled={busy} onClick={onReject}>
                 {t.transfersPage.rejectTradeBtn}
+              </Button>
+            ) : null}
+            {onCounter ? (
+              <Button variant="outline" size="sm" disabled={busy} onClick={onCounter}>
+                {language === 'es' ? 'Contraofertar' : 'Counteroffer'}
               </Button>
             ) : null}
             {onAccept ? (

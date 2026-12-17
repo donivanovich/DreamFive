@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   formatCleanDecimal,
   LEAGUE_RULES,
+  parseLeagueRulesConfig,
   type Position,
   PROVISIONAL_GAME_CONFIG,
   type TransferStatus,
@@ -1281,4 +1282,110 @@ export async function runAutonomousCpuTransfersInTx(
   await recordHumanTeamMailsInTx(tx, incomingMailQueue);
 
   return { cpuToCpuExecutedCount, cpuToHumanProposedCount };
+}
+
+/**
+ * Crea una contraoferta vinculada a una oferta PENDING recibida:
+ * marca la oferta original como COUNTERED (sin aplicar bloqueo de rechazo)
+ * y crea/evalúa la nueva oferta enlazada con `parentOfferId` y `counterChainDepth + 1`.
+ */
+export async function createCounterTransferOffer(
+  prisma: PrismaClient,
+  params: {
+    readonly leagueId: string;
+    readonly userId: string;
+    readonly parentOfferId: string;
+    readonly offeredPlayerIds: readonly string[];
+    readonly requestedPlayerIds: readonly string[];
+    readonly cashOfferedMillions: number;
+    readonly cashRequestedMillions: number;
+    readonly note?: string;
+  },
+): Promise<{
+  readonly offerId: string;
+  readonly parentOfferId: string;
+  readonly counterChainDepth: number;
+  readonly status: TransferStatus;
+  readonly responseNote: string | null;
+}> {
+  const precheck = await prisma.$transaction(async (tx) => {
+    const [league, membership, parentOffer] = await Promise.all([
+      tx.league.findUnique({ where: { id: params.leagueId }, select: { rulesConfigJson: true } }),
+      tx.leagueMember.findUnique({
+        where: { leagueId_userId: { leagueId: params.leagueId, userId: params.userId } },
+      }),
+      tx.transferOffer.findFirst({
+        where: { id: params.parentOfferId, leagueId: params.leagueId },
+      }),
+    ]);
+
+    if (!membership) {
+      throw new TransferValidationError('No perteneces a esta liga.', 403);
+    }
+    if (!parentOffer) {
+      throw new TransferValidationError('Oferta original no encontrada.', 404);
+    }
+    if (parentOffer.status !== 'PENDING') {
+      throw new TransferValidationError('Solo puedes contraofertar una oferta pendiente.');
+    }
+    if (parentOffer.receivingTeamId !== membership.leagueTeamId) {
+      throw new TransferValidationError(
+        'Solo el equipo destinatario puede enviar una contraoferta.',
+        403,
+      );
+    }
+
+    const rules = parseLeagueRulesConfig(league?.rulesConfigJson);
+    const nextDepth = parentOffer.counterChainDepth + 1;
+    if (nextDepth > rules.maxCounterofferDepth) {
+      throw new TransferValidationError(
+        `Se alcanzó el límite máximo de contraofertas (${String(rules.maxCounterofferDepth)}).`,
+      );
+    }
+
+    return {
+      receivingTeamId: parentOffer.proposingTeamId,
+      nextDepth,
+    };
+  });
+
+  const created = await createAndEvaluateTransferOffer(prisma, {
+    leagueId: params.leagueId,
+    userId: params.userId,
+    receivingTeamId: precheck.receivingTeamId,
+    offeredPlayerIds: params.offeredPlayerIds,
+    requestedPlayerIds: params.requestedPlayerIds,
+    cashOfferedMillions: params.cashOfferedMillions,
+    cashRequestedMillions: params.cashRequestedMillions,
+  });
+
+  await prisma.$transaction([
+    prisma.transferOffer.update({
+      where: { id: params.parentOfferId },
+      data: {
+        status: 'COUNTERED',
+        respondedAt: new Date(),
+        responseNote:
+          params.note && params.note.trim().length > 0
+            ? params.note.trim()
+            : 'Contraoferta enviada',
+      },
+    }),
+    prisma.transferOffer.update({
+      where: { id: created.offerId },
+      data: {
+        parentOfferId: params.parentOfferId,
+        counterChainDepth: precheck.nextDepth,
+        ...(params.note?.trim() ? { responseNote: params.note.trim() } : {}),
+      },
+    }),
+  ]);
+
+  return {
+    offerId: created.offerId,
+    parentOfferId: params.parentOfferId,
+    counterChainDepth: precheck.nextDepth,
+    status: created.status,
+    responseNote: created.responseNote,
+  };
 }

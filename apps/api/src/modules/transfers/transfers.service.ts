@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import {
   createAndEvaluateTransferOffer,
+  createCounterTransferOffer,
   executeAcceptedTransferInTx,
   findActiveTransferBlocks,
   getTeamCompletedMatchesCount,
@@ -17,6 +18,7 @@ import {
   TransferValidationError,
 } from '@dreamfive/database';
 import {
+  type CounterTransferOfferInput,
   type CreateTransferOfferInput,
   SOCKET_EVENTS,
   type TransferBlockedPlayerDto,
@@ -120,6 +122,8 @@ export class TransfersService {
       cashRequestedMillions: o.cashRequestedMillions,
       status: o.status,
       responseNote: o.responseNote,
+      parentOfferId: o.parentOfferId,
+      counterChainDepth: o.counterChainDepth,
       createdAt: o.createdAt.toISOString(),
       respondedAt: o.respondedAt?.toISOString() ?? null,
     }));
@@ -158,6 +162,44 @@ export class TransfersService {
         requestedPlayerIds: params.input.requestedPlayerIds,
         cashOfferedMillions: params.input.cashOfferedMillions,
         cashRequestedMillions: params.input.cashRequestedMillions,
+      });
+
+      this.realtime.emitLeagueEvent({
+        leagueId: params.leagueId,
+        eventType: SOCKET_EVENTS.transferUpdated,
+        timestamp: new Date().toISOString(),
+      });
+      this.realtime.emitLeagueEvent({
+        leagueId: params.leagueId,
+        eventType: SOCKET_EVENTS.mailUpdated,
+        timestamp: new Date().toISOString(),
+      });
+
+      return result;
+    } catch (error: unknown) {
+      if (error instanceof TransferValidationError) {
+        throw new HttpException(error.message, error.statusCode);
+      }
+      throw error;
+    }
+  }
+
+  async counterOffer(params: {
+    readonly leagueId: string;
+    readonly userId: string;
+    readonly parentOfferId: string;
+    readonly input: CounterTransferOfferInput;
+  }) {
+    try {
+      const result = await createCounterTransferOffer(this.prisma.client, {
+        leagueId: params.leagueId,
+        userId: params.userId,
+        parentOfferId: params.parentOfferId,
+        offeredPlayerIds: params.input.offeredPlayerIds,
+        requestedPlayerIds: params.input.requestedPlayerIds,
+        cashOfferedMillions: params.input.cashOfferedMillions,
+        cashRequestedMillions: params.input.cashRequestedMillions,
+        ...(params.input.note ? { note: params.input.note } : {}),
       });
 
       this.realtime.emitLeagueEvent({

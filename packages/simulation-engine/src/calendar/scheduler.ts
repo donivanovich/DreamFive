@@ -311,3 +311,49 @@ export function generateDoubleRoundRobinFixtures(params: {
 
   return fixtures;
 }
+
+export interface PlayoffFixtureBlueprint {
+  readonly stage: 'PLAYOFF_QF' | 'PLAYOFF_SF' | 'PLAYOFF_FINAL';
+  readonly roundNumber: number;
+  readonly bracketSlot: number;
+  readonly homeTeamId: string;
+  readonly awayTeamId: string;
+  readonly scheduledAtIso: string;
+}
+
+/**
+ * Genera los cruces de Cuartos de Final (1v8, 4v5, 2v7, 3v6) para los 8 mejores equipos.
+ */
+export function buildQuarterfinalPlayoffFixtures(params: {
+  readonly seededTeamIds: readonly string[];
+  readonly baseRoundNumber: number;
+  readonly startAfterMs: number;
+}): readonly PlayoffFixtureBlueprint[] {
+  const seeds = params.seededTeamIds;
+  if (seeds.length < 8) {
+    return [];
+  }
+  const pairs: readonly [number, number][] = [
+    [0, 7],
+    [3, 4],
+    [1, 6],
+    [2, 5],
+  ];
+  return pairs.flatMap(([homeIdx, awayIdx], idx) => {
+    const homeTeamId = seeds[homeIdx];
+    const awayTeamId = seeds[awayIdx];
+    if (!homeTeamId || !awayTeamId) {
+      return [];
+    }
+    return [
+      {
+        stage: 'PLAYOFF_QF' as const,
+        roundNumber: params.baseRoundNumber + 1,
+        bracketSlot: idx + 1,
+        homeTeamId,
+        awayTeamId,
+        scheduledAtIso: new Date(params.startAfterMs + (idx + 1) * 30 * 60_000).toISOString(),
+      },
+    ];
+  });
+}

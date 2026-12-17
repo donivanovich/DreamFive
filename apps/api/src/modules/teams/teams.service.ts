@@ -1,5 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { PlayerInstanceDto } from '@dreamfive/shared';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  parseLeagueRulesConfig,
+  type PlayerInstanceDto,
+  type TacticalPlan,
+} from '@dreamfive/shared';
 
 import { toPlayerInstanceDto } from '../../common/dto-mappers.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -20,6 +24,7 @@ export interface LeagueTeamSummaryDto {
   readonly wins: number;
   readonly losses: number;
   readonly rosterCount: number;
+  readonly tacticalPlan: TacticalPlan;
 }
 
 export interface LeagueTeamDetailDto {
@@ -62,7 +67,33 @@ export class TeamsService {
       wins: t.wins,
       losses: t.losses,
       rosterCount: t._count.rosterSlots,
+      tacticalPlan: t.tacticalPlan,
     }));
+  }
+
+  async updateTeamTacticalPlan(
+    leagueId: string,
+    leagueTeamId: string,
+    tacticalPlan: TacticalPlan,
+  ): Promise<{ readonly leagueTeamId: string; readonly tacticalPlan: TacticalPlan }> {
+    const league = await this.prisma.client.league.findUnique({
+      where: { id: leagueId },
+      select: { rulesConfigJson: true },
+    });
+    const rules = parseLeagueRulesConfig(league?.rulesConfigJson);
+    if (!rules.tacticsEnabled) {
+      throw new BadRequestException('Los planes tácticos están deshabilitados en esta liga.');
+    }
+
+    const updated = await this.prisma.client.leagueTeam.update({
+      where: { id: leagueTeamId },
+      data: { tacticalPlan },
+      select: { id: true, tacticalPlan: true },
+    });
+    return {
+      leagueTeamId: updated.id,
+      tacticalPlan: updated.tacticalPlan,
+    };
   }
 
   async getTeamDetail(
@@ -106,6 +137,7 @@ export class TeamsService {
         wins: team.wins,
         losses: team.losses,
         rosterCount: team._count.rosterSlots,
+        tacticalPlan: team.tacticalPlan,
       },
       roster: players.map(toPlayerInstanceDto),
     };

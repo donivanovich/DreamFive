@@ -10,7 +10,9 @@ export class RankingsService {
   async getRankings(
     leagueId: string,
     callerTeamId: string,
+    seasonId?: string,
   ): Promise<{
+    readonly seasonId: string;
     readonly seasonNumber: number;
     readonly seasonName: string;
     readonly currentRoundNumber: number;
@@ -21,12 +23,16 @@ export class RankingsService {
       readonly breakdownJson: unknown;
     }[];
   }> {
-    const season = await this.prisma.client.season.findFirst({
-      where: { leagueId, status: 'ACTIVE' },
-      orderBy: { seasonNumber: 'desc' },
-    });
+    const season = seasonId
+      ? await this.prisma.client.season.findFirst({
+          where: { id: seasonId, leagueId },
+        })
+      : await this.prisma.client.season.findFirst({
+          where: { leagueId, status: 'ACTIVE' },
+          orderBy: { seasonNumber: 'desc' },
+        });
     if (!season) {
-      throw new NotFoundException('Temporada activa no encontrada.');
+      throw new NotFoundException('Temporada no encontrada.');
     }
 
     const [standingRows, recentScores] = await Promise.all([
@@ -51,6 +57,7 @@ export class RankingsService {
     ]);
 
     return {
+      seasonId: season.id,
       seasonNumber: season.seasonNumber,
       seasonName: season.name,
       currentRoundNumber: season.currentRoundNumber,

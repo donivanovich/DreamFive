@@ -5,16 +5,23 @@ import type {
   AvailabilityStatus,
   ConfirmEmailChangeInput,
   ConfirmPasswordResetInput,
+  CounterTransferOfferInput,
   CreateLeagueInput,
   CreateTransferOfferInput,
   DeleteAccountInput,
   DevLeagueStatusDto,
   EmailChangeRequestResponseDto,
   ForgotPasswordRequestResponseDto,
+  FreeAgentDto,
+  LeagueAlertsResponseDto,
+  LeagueAnalyticsDto,
+  LeagueChatMessageDto,
   LeagueInvitationDto,
   LeagueMailCategory,
   LeagueMailListResponseDto,
+  LeagueRecordsArchiveDto,
   LeagueRole,
+  LeagueRulesConfig,
   LeagueSummaryDto,
   LineupDto,
   LoginInput,
@@ -28,6 +35,7 @@ import type {
   PlayerInstanceDto,
   PlayerRole,
   PlayerSortField,
+  PlayoffBracketDto,
   Position,
   RegisterInput,
   RegisterPendingResponseDto,
@@ -35,14 +43,19 @@ import type {
   RequestForgotPasswordInput,
   ResendVerificationInput,
   SeasonSummaryDto,
+  SignFreeAgentInput,
   StandingEntryDto,
   SyncClockResponseDto,
+  TacticalPlan,
+  TrainingFocus,
   TransferBlockedPlayerDto,
   TransferOfferDto,
+  UpdateLeagueRulesInput,
   UpdateLineupInput,
   UpdatePreferencesInput,
   UpdateProfileInput,
   VerifyEmailInput,
+  WaiverClaimDto,
 } from '@dreamfive/shared';
 
 import { apiFetch, setStoredAccessToken } from './api-client';
@@ -67,6 +80,7 @@ export interface LeagueDetailResponse {
   readonly league: LeagueSummaryDto;
   readonly season: SeasonSummaryDto;
   readonly members: readonly LeagueParticipantResponse[];
+  readonly rules: LeagueRulesConfig;
 }
 
 export interface LeagueTeamSummaryResponse {
@@ -85,6 +99,7 @@ export interface LeagueTeamSummaryResponse {
   readonly wins: number;
   readonly losses: number;
   readonly rosterCount: number;
+  readonly tacticalPlan?: TacticalPlan;
 }
 
 export interface LeagueTeamDetailResponse {
@@ -299,6 +314,35 @@ export const leaguesApi = {
   detail(leagueId: string): Promise<LeagueDetailResponse> {
     return apiFetch<LeagueDetailResponse>(`/leagues/${leagueId}`);
   },
+  updateRules(leagueId: string, input: UpdateLeagueRulesInput) {
+    return apiFetch<{
+      readonly leagueId: string;
+      readonly marketMode: MarketMode;
+      readonly rules: LeagueRulesConfig;
+    }>(`/leagues/${leagueId}/settings`, { method: 'PATCH', body: input });
+  },
+  leave(leagueId: string, successorUserId?: string) {
+    return apiFetch<{
+      readonly leagueId: string;
+      readonly leagueCompleted: boolean;
+      readonly newPresidentUserId: string | null;
+    }>(`/leagues/${leagueId}/leave`, {
+      method: 'POST',
+      body: successorUserId ? { successorUserId } : {},
+    });
+  },
+  kickMember(leagueId: string, targetUserId: string) {
+    return apiFetch(`/leagues/${leagueId}/members/${targetUserId}`, { method: 'DELETE' });
+  },
+  transferPresidency(leagueId: string, newPresidentUserId: string) {
+    return apiFetch(`/leagues/${leagueId}/transfer-presidency`, {
+      method: 'POST',
+      body: { newPresidentUserId },
+    });
+  },
+  alerts(leagueId: string): Promise<LeagueAlertsResponseDto> {
+    return apiFetch<LeagueAlertsResponseDto>(`/leagues/${leagueId}/alerts`);
+  },
 };
 
 export const invitationsApi = {
@@ -334,6 +378,12 @@ export const teamsApi = {
   detail(leagueId: string, teamId: string): Promise<LeagueTeamDetailResponse> {
     return apiFetch<LeagueTeamDetailResponse>(`/leagues/${leagueId}/teams/${teamId}`);
   },
+  updateTactics(leagueId: string, tacticalPlan: TacticalPlan) {
+    return apiFetch<{ readonly leagueTeamId: string; readonly tacticalPlan: TacticalPlan }>(
+      `/leagues/${leagueId}/teams/tactics`,
+      { method: 'PUT', body: { tacticalPlan } },
+    );
+  },
 };
 
 export const playersApi = {
@@ -364,8 +414,19 @@ export const playersApi = {
     const query = qs.toString();
     return apiFetch<PlayersListResponse>(`/leagues/${leagueId}/players${query ? `?${query}` : ''}`);
   },
-  detail(leagueId: string, playerId: string): Promise<PlayerDetailResponse> {
-    return apiFetch<PlayerDetailResponse>(`/leagues/${leagueId}/players/${playerId}`);
+  detail(leagueId: string, playerId: string, seasonId?: string): Promise<PlayerDetailResponse> {
+    const q = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : '';
+    return apiFetch<PlayerDetailResponse>(`/leagues/${leagueId}/players/${playerId}${q}`);
+  },
+  updateTraining(
+    leagueId: string,
+    playerId: string,
+    trainingFocus: TrainingFocus | null,
+  ): Promise<PlayerInstanceDto> {
+    return apiFetch<PlayerInstanceDto>(`/leagues/${leagueId}/players/${playerId}/training`, {
+      method: 'PATCH',
+      body: { trainingFocus },
+    });
   },
 };
 
@@ -405,8 +466,62 @@ export const matchesApi = {
 };
 
 export const rankingsApi = {
-  get(leagueId: string): Promise<RankingsResponse> {
-    return apiFetch<RankingsResponse>(`/leagues/${leagueId}/rankings`);
+  get(leagueId: string, seasonId?: string): Promise<RankingsResponse> {
+    const q = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : '';
+    return apiFetch<RankingsResponse>(`/leagues/${leagueId}/rankings${q}`);
+  },
+};
+
+export const statisticsApi = {
+  get(
+    leagueId: string,
+    seasonId?: string,
+  ): Promise<{
+    readonly analytics: LeagueAnalyticsDto;
+  }> {
+    const q = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : '';
+    return apiFetch(`/leagues/${leagueId}/statistics${q}`);
+  },
+};
+
+export const freeAgentsApi = {
+  list(
+    leagueId: string,
+    position?: Position,
+  ): Promise<{
+    readonly waiversEnabled: boolean;
+    readonly userBudgetMillions: number;
+    readonly freeAgents: readonly FreeAgentDto[];
+    readonly recentClaims: readonly WaiverClaimDto[];
+  }> {
+    const q = position ? `?position=${position}` : '';
+    return apiFetch(`/leagues/${leagueId}/free-agents${q}`);
+  },
+  sign(leagueId: string, freeAgentId: string, input: SignFreeAgentInput) {
+    return apiFetch<{
+      readonly signedPlayerId: string;
+      readonly signedPlayerName: string;
+      readonly droppedPlayerName: string;
+      readonly paidMillions: number;
+      readonly remainingBudgetMillions: number;
+    }>(`/leagues/${leagueId}/free-agents/${freeAgentId}/sign`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+};
+
+export const chatApi = {
+  list(leagueId: string, limit = 80): Promise<readonly LeagueChatMessageDto[]> {
+    return apiFetch<readonly LeagueChatMessageDto[]>(
+      `/leagues/${leagueId}/chat?limit=${String(limit)}`,
+    );
+  },
+  send(leagueId: string, content: string): Promise<LeagueChatMessageDto> {
+    return apiFetch<LeagueChatMessageDto>(`/leagues/${leagueId}/chat`, {
+      method: 'POST',
+      body: { content },
+    });
   },
 };
 
@@ -439,6 +554,18 @@ export const transfersApi = {
       body: note ? { note } : {},
     });
   },
+  counter(leagueId: string, offerId: string, input: CounterTransferOfferInput) {
+    return apiFetch<{
+      readonly offerId: string;
+      readonly parentOfferId: string;
+      readonly counterChainDepth: number;
+      readonly status: string;
+      readonly responseNote: string | null;
+    }>(`/leagues/${leagueId}/transfers/${offerId}/counter`, {
+      method: 'POST',
+      body: input,
+    });
+  },
   cancel(leagueId: string, offerId: string) {
     return apiFetch(`/leagues/${leagueId}/transfers/${offerId}/cancel`, {
       method: 'POST',
@@ -450,6 +577,13 @@ export const transfersApi = {
 export const seasonsApi = {
   list(leagueId: string): Promise<readonly SeasonSummaryDto[]> {
     return apiFetch<readonly SeasonSummaryDto[]>(`/leagues/${leagueId}/seasons`);
+  },
+  playoffs(leagueId: string, seasonId?: string): Promise<PlayoffBracketDto> {
+    const q = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : '';
+    return apiFetch<PlayoffBracketDto>(`/leagues/${leagueId}/seasons/playoffs${q}`);
+  },
+  archive(leagueId: string): Promise<LeagueRecordsArchiveDto> {
+    return apiFetch<LeagueRecordsArchiveDto>(`/leagues/${leagueId}/seasons/archive`);
   },
   advance(leagueId: string) {
     return apiFetch(`/leagues/${leagueId}/seasons/advance`, { method: 'POST' });

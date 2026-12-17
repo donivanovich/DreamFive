@@ -1,4 +1,4 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 import {
@@ -19,7 +19,8 @@ export class RankingsController {
   getRankings(
     @Param('leagueId') leagueId: string,
     @CurrentMembership() membership: LeagueMembershipContext,
+    @Query('seasonId') seasonId?: string,
   ) {
-    return this.rankingsService.getRankings(leagueId, membership.leagueTeamId);
+    return this.rankingsService.getRankings(leagueId, membership.leagueTeamId, seasonId);
   }
 }

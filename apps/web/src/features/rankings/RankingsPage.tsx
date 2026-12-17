@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Trophy } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { BarChart3, Trophy } from 'lucide-react';
+import { useState } from 'react';
 
 import { usePlayerContextMenu } from '@/components/players/player-context';
 import { StandingsTable } from '@/components/rankings/StandingsTable';
@@ -7,22 +9,31 @@ import { NoActiveLeagueCard } from '@/components/shared/EmptyState';
 import { ErrorFallbackCard, LoadingSkeletonCard } from '@/components/shared/LoadingErrorStates';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatStatNumber } from '@/lib/formatters';
-import { rankingsApi } from '@/services/dreamfive-api';
+import { rankingsApi, seasonsApi } from '@/services/dreamfive-api';
 import { mapStandingDtoToUi } from '@/services/mappers';
 
 export function RankingsPage() {
   const { activeLeague, preferences } = useDreamFiveState();
   const { getTriggerProps, inspectPlayer } = usePlayerContextMenu();
-  const { t, f } = useI18n();
+  const { language, t, f } = useI18n();
+  const isEs = language === 'es';
   const leagueId = activeLeague?.id ?? null;
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+
+  const seasonsQuery = useQuery({
+    queryKey: ['league', leagueId, 'seasons'],
+    queryFn: () => seasonsApi.list(leagueId ?? ''),
+    enabled: leagueId !== null,
+  });
 
   const rankingsQuery = useQuery({
-    queryKey: ['league', leagueId, 'rankings'],
-    queryFn: () => rankingsApi.get(leagueId ?? ''),
+    queryKey: ['league', leagueId, 'rankings', selectedSeasonId || 'active'],
+    queryFn: () => rankingsApi.get(leagueId ?? '', selectedSeasonId || undefined),
     enabled: leagueId !== null,
   });
 
@@ -32,6 +43,7 @@ export function RankingsPage() {
 
   const standings = (rankingsQuery.data?.standings ?? []).map(mapStandingDtoToUi);
   const recentScores = rankingsQuery.data?.recentUserScores ?? [];
+  const seasons = seasonsQuery.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -44,6 +56,33 @@ export function RankingsPage() {
                 round: rankingsQuery.data.currentRoundNumber,
               })
             : t.rankingsPage.fallbackDesc
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {seasons.length > 1 ? (
+              <select
+                aria-label={isEs ? 'Temporada' : 'Season'}
+                value={selectedSeasonId}
+                onChange={(e) => {
+                  setSelectedSeasonId(e.target.value);
+                }}
+                className="h-9 rounded-md border border-border bg-surface-deep px-3 text-xs font-medium text-foreground"
+              >
+                <option value="">{isEs ? 'Temporada activa' : 'Active season'}</option>
+                {seasons.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <Link to="/analytics">
+              <Button size="sm" variant="outline">
+                <BarChart3 className="h-3.5 w-3.5" />
+                {isEs ? 'Playoffs y Palmarés' : 'Playoffs & Archive'}
+              </Button>
+            </Link>
+          </div>
         }
       />
 

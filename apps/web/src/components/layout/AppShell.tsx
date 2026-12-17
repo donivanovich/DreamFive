@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import {
   Activity,
   ArrowLeftRight,
+  BarChart3,
   ChevronDown,
   FlaskConical,
   LayoutDashboard,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  MessageSquare,
   Settings,
   Shield,
   TrendingUp,
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { AlertsBell } from '@/components/layout/AlertsBell';
 import { AppearanceContextMenu } from '@/components/layout/AppearanceContextMenu';
 import { TeamLogo, UserAvatar } from '@/components/players/PlayerBadges';
 import { LoadingSkeletonCard } from '@/components/shared/LoadingErrorStates';
@@ -41,7 +44,9 @@ type NavLabelKey =
   | 'market'
   | 'transfers'
   | 'rankings'
+  | 'analytics'
   | 'matches'
+  | 'chat'
   | 'mail'
   | 'profile'
   | 'settings';
@@ -62,7 +67,9 @@ const PRIMARY_NAV: readonly NavItem[] = [
   { to: '/market', labelKey: 'market', icon: TrendingUp },
   { to: '/transfers', labelKey: 'transfers', icon: ArrowLeftRight },
   { to: '/rankings', labelKey: 'rankings', icon: Trophy },
+  { to: '/analytics', labelKey: 'analytics', icon: BarChart3 },
   { to: '/matches', labelKey: 'matches', icon: Activity },
+  { to: '/chat', labelKey: 'chat', icon: MessageSquare },
   { to: '/mail', labelKey: 'mail', icon: Mail },
 ];
 
@@ -484,10 +491,13 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {activeLeague ? (
-              <Badge variant="outline" className="hidden text-[10px] md:inline-flex">
-                {t.common.roundShort}
-                {activeLeague.currentRoundNumber}/{activeLeague.totalRounds}
-              </Badge>
+              <>
+                <Badge variant="outline" className="hidden text-[10px] md:inline-flex">
+                  {t.common.roundShort}
+                  {activeLeague.currentRoundNumber}/{activeLeague.totalRounds}
+                </Badge>
+                <AlertsBell leagueId={activeLeague.id} />
+              </>
             ) : null}
             <Link
               to="/profile"

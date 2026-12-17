@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import type { TrainingFocus } from '@dreamfive/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { LayoutGrid, List, Shield } from 'lucide-react';
+import { Dumbbell, LayoutGrid, List, Shield } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { TeamLogo } from '@/components/players/PlayerBadges';
@@ -12,16 +13,33 @@ import { ErrorFallbackCard, LoadingSkeletonCard } from '@/components/shared/Load
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card, CardContent } from '@/components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { useToast } from '@/components/ui/toast-context';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions, formatStatNumber } from '@/lib/formatters';
-import { lineupApi, teamsApi } from '@/services/dreamfive-api';
+import { leaguesApi, lineupApi, playersApi, teamsApi } from '@/services/dreamfive-api';
 import { mapPlayerDtoToUi } from '@/services/mappers';
+
+const TRAINING_OPTIONS: readonly {
+  readonly value: TrainingFocus;
+  readonly labelEs: string;
+  readonly labelEn: string;
+}[] = [
+  { value: 'OFFENSE', labelEs: 'Ataque', labelEn: 'Offense' },
+  { value: 'DEFENSE', labelEs: 'Defensa', labelEn: 'Defense' },
+  { value: 'PLAYMAKING', labelEs: 'Dirección', labelEn: 'Playmaking' },
+  { value: 'REBOUNDING', labelEs: 'Rebote', labelEn: 'Rebounding' },
+  { value: 'ATHLETICISM', labelEs: 'Físico', labelEn: 'Athleticism' },
+  { value: 'IQ', labelEs: 'IQ táctico', labelEn: 'Basketball IQ' },
+];
 
 export function TeamsPage() {
   const { activeLeague, preferences } = useDreamFiveState();
-  const { t, f } = useI18n();
+  const { t, f, language } = useI18n();
+  const isEs = language === 'es';
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const location = useLocation();
   const urlTeamId = useMemo(
     () => new URLSearchParams(location.searchStr).get('teamId'),
@@ -31,6 +49,7 @@ export function TeamsPage() {
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(urlTeamId);
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [trainingOpen, setTrainingOpen] = useState(false);
 
   if (urlTeamId !== prevUrlTeamId) {
     setPrevUrlTeamId(urlTeamId);
@@ -53,10 +72,42 @@ export function TeamsPage() {
     enabled: leagueId !== null && resolvedTeamId !== null,
   });
 
+  const leagueDetailQuery = useQuery({
+    queryKey: ['league', leagueId, 'detail'],
+    queryFn: () => leaguesApi.detail(leagueId ?? ''),
+    enabled: leagueId !== null && resolvedTeamId === activeLeague?.userTeamId,
+    staleTime: 60_000,
+  });
+
   const lineupQuery = useQuery({
     queryKey: ['league', leagueId, 'lineup', 'next'],
     queryFn: () => lineupApi.get(leagueId ?? ''),
     enabled: leagueId !== null && resolvedTeamId === activeLeague?.userTeamId,
+  });
+
+  const trainingMutation = useMutation({
+    mutationFn: ({
+      playerId,
+      trainingFocus,
+    }: {
+      readonly playerId: string;
+      readonly trainingFocus: TrainingFocus | null;
+    }) => playersApi.updateTraining(leagueId ?? '', playerId, trainingFocus),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ['league', leagueId, 'team', resolvedTeamId],
+      });
+      showToast({
+        tone: 'success',
+        message: isEs ? 'Plan de entrenamiento guardado.' : 'Training focus updated.',
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.common.loadErrorTitle,
+      });
+    },
   });
 
   if (!activeLeague) {
@@ -75,9 +126,12 @@ export function TeamsPage() {
       : [],
   );
 
-  const uiPlayers = (teamDetailQuery.data?.roster ?? []).map(mapPlayerDtoToUi);
+  const rawRoster = teamDetailQuery.data?.roster ?? [];
+  const uiPlayers = rawRoster.map(mapPlayerDtoToUi);
   const teamSummary = teamDetailQuery.data?.team;
   const squadValue = uiPlayers.reduce((sum, p) => sum + p.priceMillions, 0);
+  const maxTrainingSlots = leagueDetailQuery.data?.rules.maxTrainingSlots ?? 3;
+  const activeTrainingCount = rawRoster.filter((p) => p.trainingFocus !== null).length;
 
   return (
     <div className="space-y-6">
@@ -156,6 +210,7 @@ export function TeamsPage() {
                     <h2 className="truncate font-display text-lg font-bold tracking-wider text-foreground uppercase sm:text-xl">
                       {teamSummary.name}
                     </h2>
+                    <Badge variant="info">{teamSummary.tacticalPlan ?? 'BALANCED'}</Badge>
                     {!teamSummary.isUserTeam ? (
                       <Badge variant="outline">
                         {teamSummary.isCpuControlled
@@ -204,6 +259,85 @@ export function TeamsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {teamSummary.isUserTeam ? (
+            <Card>
+              <CardHeader className="py-3">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <Dumbbell className="h-4 w-4 text-primary" />
+                    {isEs ? 'Plan de desarrollo y entrenamiento' : 'Player Development & Training'}
+                    <Badge variant="primary">
+                      {activeTrainingCount}/{maxTrainingSlots}
+                    </Badge>
+                  </CardTitle>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setTrainingOpen((prev) => !prev);
+                    }}
+                  >
+                    {trainingOpen
+                      ? isEs
+                        ? 'Ocultar'
+                        : 'Hide'
+                      : isEs
+                        ? 'Gestionar entrenos'
+                        : 'Manage training'}
+                  </Button>
+                </div>
+              </CardHeader>
+              {trainingOpen ? (
+                <CardContent className="space-y-2 pt-0">
+                  <p className="text-xs text-muted-foreground">
+                    {isEs
+                      ? `Asigna hasta ${String(maxTrainingSlots)} jugadores a un foco específico para mejorar sus atributos a lo largo de la temporada y la pretemporada.`
+                      : `Assign up to ${String(maxTrainingSlots)} players to a targeted training focus for mid-season and offseason attribute growth.`}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {rawRoster.map((p) => {
+                      const hasFocus = p.trainingFocus !== null;
+                      const limitReached = !hasFocus && activeTrainingCount >= maxTrainingSlots;
+                      return (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-deep/60 px-2.5 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-foreground">{p.name}</p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {p.position} · {p.age} {t.common.yearsOld} · OVR {p.overallRating}
+                            </p>
+                          </div>
+                          <select
+                            aria-label={`${isEs ? 'Entrenamiento de' : 'Training for'} ${p.name}`}
+                            disabled={trainingMutation.isPending || limitReached}
+                            value={p.trainingFocus ?? ''}
+                            onChange={(e) => {
+                              const nextFocus = (e.target.value || null) as TrainingFocus | null;
+                              trainingMutation.mutate({
+                                playerId: p.id,
+                                trainingFocus: nextFocus,
+                              });
+                            }}
+                            className="rounded border border-border bg-card px-2 py-1 text-[11px] text-foreground disabled:opacity-50"
+                          >
+                            <option value="">{isEs ? 'Sin foco' : 'None'}</option>
+                            {TRAINING_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {isEs ? opt.labelEs : opt.labelEn}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              ) : null}
+            </Card>
+          ) : null}
 
           {viewMode === 'table' ? (
             <PlayerTable

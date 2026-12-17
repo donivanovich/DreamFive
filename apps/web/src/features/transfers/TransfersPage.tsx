@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { ArrowLeftRight, CheckCircle2, Send } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, Send, UserPlus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { localizeTransferResponseNote, type TransferBlockReason } from '@dreamfive/shared';
+import {
+  localizeTransferResponseNote,
+  type FreeAgentDto,
+  type TransferBlockReason,
+} from '@dreamfive/shared';
 
 import { PlayerAvatar, PositionBadge, TeamLogo } from '@/components/players/PlayerBadges';
 import { dtoToContextTarget, usePlayerContextMenu } from '@/components/players/player-context';
@@ -14,13 +18,15 @@ import { TradeOfferCard } from '@/components/transfers/TradeOfferCard';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { ModalDialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/toast-context';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatExactCreditsFromMillions, formatMillions } from '@/lib/formatters';
 import { formatTransferLockBadge } from '@/lib/i18n';
-import { teamsApi, transfersApi } from '@/services/dreamfive-api';
+import { cn } from '@/lib/utils';
+import { freeAgentsApi, teamsApi, transfersApi } from '@/services/dreamfive-api';
 import { mapTransferOfferDtoToUi } from '@/services/mappers';
 import type { Position } from '@/types/fantasy';
 
@@ -55,6 +61,15 @@ export function TransfersPage() {
   const [cashOffered, setCashOffered] = useState('');
   const [cashRequested, setCashRequested] = useState('');
   const [message, setMessage] = useState('');
+  const [activeTab, setActiveTab] = useState<'trades' | 'freeAgents'>('trades');
+  const [counteringOffer, setCounteringOffer] = useState<{
+    readonly offerId: string;
+    readonly counterpartyTeam: string;
+  } | null>(null);
+  const [faPosFilter, setFaPosFilter] = useState<Position | 'ALL'>('ALL');
+  const [signingFa, setSigningFa] = useState<FreeAgentDto | null>(null);
+  const [dropPlayerId, setDropPlayerId] = useState<string>('');
+  const isEs = language === 'es';
 
   if (location.searchStr !== prevSearchStr) {
     setPrevSearchStr(location.searchStr);
@@ -96,15 +111,52 @@ export function TransfersPage() {
     enabled: leagueId !== null,
   });
 
+  const freeAgentsQuery = useQuery({
+    queryKey: ['league', leagueId, 'free-agents', faPosFilter],
+    queryFn: () =>
+      freeAgentsApi.list(leagueId ?? '', faPosFilter === 'ALL' ? undefined : faPosFilter),
+    enabled: leagueId !== null && activeTab === 'freeAgents',
+  });
+
   const invalidateTransferViews = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'transfers'] }),
+      queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'free-agents'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'team'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'teams'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'lineup'] }),
+      queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'alerts'] }),
       queryClient.invalidateQueries({ queryKey: ['leagues'] }),
     ]);
   };
+
+  const signFreeAgentMutation = useMutation({
+    mutationFn: ({
+      freeAgentId,
+      dropPlayerId: dropId,
+    }: {
+      readonly freeAgentId: string;
+      readonly dropPlayerId: string;
+    }) => freeAgentsApi.sign(leagueId ?? '', freeAgentId, { dropPlayerInstanceId: dropId }),
+    onSuccess: async (res) => {
+      setSigningFa(null);
+      setDropPlayerId('');
+      await invalidateTransferViews();
+      showToast({
+        tone: 'success',
+        title: isEs ? 'Agente libre fichado' : 'Free agent signed',
+        message: isEs
+          ? `Has fichado a ${res.signedPlayerName} y liberado a ${res.droppedPlayerName}.`
+          : `Signed ${res.signedPlayerName} and waived ${res.droppedPlayerName}.`,
+      });
+    },
+    onError: (err) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.transfersPage.sendErrFallback,
+      });
+    },
+  });
 
   const parseCashField = (raw: string) => {
     const trimmed = raw.trim().replace(',', '.');
@@ -114,16 +166,30 @@ export function TransfersPage() {
   };
 
   const createOfferMutation = useMutation({
-    mutationFn: () =>
-      transfersApi.create(leagueId ?? '', {
+    mutationFn: () => {
+      const cashOff = Math.round(parseCashField(cashOffered) * 10) / 10;
+      const cashReq = Math.round(parseCashField(cashRequested) * 10) / 10;
+      const trimmedMessage = message.trim();
+      if (counteringOffer) {
+        return transfersApi.counter(leagueId ?? '', counteringOffer.offerId, {
+          offeredPlayerIds: offeredIds,
+          requestedPlayerIds: requestedIds,
+          cashOfferedMillions: cashOff,
+          cashRequestedMillions: cashReq,
+          ...(trimmedMessage ? { note: trimmedMessage } : {}),
+        });
+      }
+      return transfersApi.create(leagueId ?? '', {
         receivingTeamId: resolvedTargetTeamId ?? '',
         offeredPlayerIds: offeredIds,
         requestedPlayerIds: requestedIds,
-        cashOfferedMillions: Math.round(parseCashField(cashOffered) * 10) / 10,
-        cashRequestedMillions: Math.round(parseCashField(cashRequested) * 10) / 10,
-        ...(message.trim() ? { message: message.trim() } : {}),
-      }),
+        cashOfferedMillions: cashOff,
+        cashRequestedMillions: cashReq,
+        ...(trimmedMessage ? { message: trimmedMessage } : {}),
+      });
+    },
     onSuccess: async (res) => {
+      setCounteringOffer(null);
       setOfferedIds([]);
       setRequestedIds([]);
       setCashOffered('');
@@ -341,432 +407,728 @@ export function TransfersPage() {
         }
       />
 
-      <Card>
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-3">
-          <div className="min-w-0">
-            <CardTitle className="flex items-center gap-2">
-              <ArrowLeftRight className="h-4 w-4 text-primary" />
-              {t.transfersPage.constructorTitle}
-            </CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">{t.transfersPage.constructorRules}</p>
-          </div>
-          <select
-            aria-label={t.transfersPage.targetSelectAria}
-            value={resolvedTargetTeamId ?? ''}
-            onChange={(e) => {
-              setTargetTeamId(e.target.value);
-              setRequestedIds([]);
-            }}
-            className="h-9 w-full max-w-full min-w-0 rounded-md border border-border bg-surface-deep px-3 text-sm text-foreground sm:w-auto"
-          >
-            {rivalTeams.map((team) => (
-              <option key={team.id} value={team.id}>
-                {team.name} ({team.code}) ·{' '}
-                {team.isCpuControlled ? t.common.cpuShort : team.managerUsername}
-              </option>
-            ))}
-          </select>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
-          {userTeamQuery.isLoading || targetTeamQuery.isLoading ? (
-            <LoadingSkeletonCard />
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="min-w-0 space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <TeamLogo
-                      code={activeLeague.userTeamCode}
-                      name={activeLeague.userTeamName}
-                      size="sm"
-                    />
-                    <p className="text-xs font-semibold tracking-wider text-foreground uppercase">
-                      {f(t.transfersPage.yourSquadOfferTitle, { count: offeredIds.length })}
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-primary tabular-nums">
-                    {formatMillions(offeredPlayersValue)}
-                  </span>
-                </div>
-                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                  {userRoster.map((player) => {
-                    const selected = offeredSet.has(player.id);
-                    const blockedInfo = blockedById.get(player.id);
-                    return (
-                      <button
-                        key={player.id}
-                        type="button"
-                        disabled={blockedInfo !== undefined}
-                        title={
-                          blockedInfo
-                            ? formatLockTooltip(blockedInfo.remainingMatches, blockedInfo.reason)
-                            : undefined
-                        }
-                        {...getTriggerProps(dtoToContextTarget(player))}
-                        onClick={() => {
-                          togglePlayer(player.id, offeredIds, setOfferedIds);
-                        }}
-                        className={
-                          blockedInfo
-                            ? 'flex w-full cursor-not-allowed items-center justify-between gap-2 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-left text-xs opacity-75'
-                            : selected
-                              ? 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-primary bg-primary/15 px-2.5 py-1.5 text-left text-xs'
-                              : 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-border/60 bg-card/65 px-2.5 py-1.5 text-left text-xs hover:border-border'
-                        }
-                      >
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
-                          <PlayerAvatar
-                            initials={player.initials}
-                            name={player.name}
-                            seed={player.id}
-                            teamCode={player.teamCode}
-                            size="sm"
-                          />
-                          <PositionBadge position={player.position} />
-                          <span className="truncate font-medium text-foreground">
-                            {player.name}
-                          </span>
-                          {blockedInfo ? (
-                            <Badge variant="warning" className="shrink-0">
-                              {formatTransferLockBadge(
-                                blockedInfo.remainingMatches,
-                                blockedInfo.reason,
-                                language,
-                              )}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <span className="shrink-0 font-semibold text-muted-foreground tabular-nums">
-                          {formatMillions(player.priceMillions)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="min-w-0 space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <TeamLogo code={targetTeamCode} name={targetTeamName} size="sm" />
-                    <p className="truncate text-xs font-semibold tracking-wider text-foreground uppercase">
-                      {f(t.transfersPage.targetSquadRequestTitle, {
-                        teamName: targetTeamName,
-                        count: requestedIds.length,
-                      })}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-primary tabular-nums">
-                    {formatMillions(requestedPlayersValue)}
-                  </span>
-                </div>
-                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                  {targetRoster.map((player) => {
-                    const selected = requestedSet.has(player.id);
-                    const blockedInfo = blockedById.get(player.id);
-                    return (
-                      <button
-                        key={player.id}
-                        type="button"
-                        disabled={blockedInfo !== undefined}
-                        title={
-                          blockedInfo
-                            ? formatLockTooltip(blockedInfo.remainingMatches, blockedInfo.reason)
-                            : undefined
-                        }
-                        {...getTriggerProps(dtoToContextTarget(player))}
-                        onClick={() => {
-                          togglePlayer(player.id, requestedIds, setRequestedIds);
-                        }}
-                        className={
-                          blockedInfo
-                            ? 'flex w-full cursor-not-allowed items-center justify-between gap-2 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-left text-xs opacity-75'
-                            : selected
-                              ? 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-primary bg-primary/15 px-2.5 py-1.5 text-left text-xs'
-                              : 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-border/60 bg-card/65 px-2.5 py-1.5 text-left text-xs hover:border-border'
-                        }
-                      >
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
-                          <PlayerAvatar
-                            initials={player.initials}
-                            name={player.name}
-                            seed={player.id}
-                            teamCode={player.teamCode}
-                            size="sm"
-                          />
-                          <PositionBadge position={player.position} />
-                          <span className="truncate font-medium text-foreground">
-                            {player.name}
-                          </span>
-                          {blockedInfo ? (
-                            <Badge variant="warning" className="shrink-0">
-                              {formatTransferLockBadge(
-                                blockedInfo.remainingMatches,
-                                blockedInfo.reason,
-                                language,
-                              )}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <span className="shrink-0 font-semibold text-muted-foreground tabular-nums">
-                          {formatMillions(player.priceMillions)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+      <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('trades');
+          }}
+          className={cn(
+            'inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+            activeTab === 'trades'
+              ? 'border-primary/40 bg-primary/15 text-primary'
+              : 'border-border bg-card text-muted-foreground hover:text-foreground',
           )}
+        >
+          <ArrowLeftRight className="h-4 w-4" />
+          {isEs ? 'Traspasos entre equipos' : 'Team-to-Team Trades'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('freeAgents');
+          }}
+          className={cn(
+            'inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+            activeTab === 'freeAgents'
+              ? 'border-primary/40 bg-primary/15 text-primary'
+              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <UserPlus className="h-4 w-4" />
+          {isEs ? 'Agentes libres y waivers' : 'Free Agents & Waivers'}
+        </button>
+      </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3">
-            <div className="space-y-1">
-              <label htmlFor="cash-offered" className="text-xs font-semibold text-muted-foreground">
-                {t.transfersPage.cashOfferedLabel}
-              </label>
-              <Input
-                id="cash-offered"
-                type="number"
-                min={0}
-                step={0.1}
-                placeholder={t.transfersPage.cashPlaceholder}
-                value={cashOffered}
-                onChange={(e) => {
-                  setCashOffered(e.target.value);
-                }}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {cashOut > 0
-                  ? `${formatMillions(cashOut)} · ${formatExactCreditsFromMillions(cashOut, locale, t.common.creditsShort)}`
-                  : t.transfersPage.cashIncrementHint}
-              </p>
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="cash-requested"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                {t.transfersPage.cashRequestedLabel}
-              </label>
-              <Input
-                id="cash-requested"
-                type="number"
-                min={0}
-                step={0.1}
-                placeholder={t.transfersPage.cashPlaceholder}
-                value={cashRequested}
-                onChange={(e) => {
-                  setCashRequested(e.target.value);
-                }}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {cashIn > 0
-                  ? `${formatMillions(cashIn)} · ${formatExactCreditsFromMillions(cashIn, locale, t.common.creditsShort)}`
-                  : t.transfersPage.cashIncrementHint}
-              </p>
-            </div>
-            <div className="col-span-2 space-y-1 md:col-span-1">
-              <label
-                htmlFor="trade-message"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                {t.transfersPage.noteLabel}
-              </label>
-              <Input
-                id="trade-message"
-                placeholder={t.transfersPage.notePlaceholder}
-                value={message}
-                onChange={(e) => {
-                  setMessage(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-deep/80 p-3 text-xs">
-            <div className="min-w-0 space-y-1">
-              {ruleIssues.length === 0 ? (
-                <p className="flex items-center gap-1.5 font-medium text-[var(--tone-success)]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>
-                    {f(t.transfersPage.validPackageMsg, {
-                      offered: formatMillions(totalOfferedPackage),
-                      requested: formatMillions(totalRequestedPackage),
-                    })}
-                  </span>
+      {activeTab === 'freeAgents' ? (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <UserPlus className="h-4 w-4 text-primary" />
+                  {isEs ? 'Mercado de agentes libres' : 'Free Agent Pool'}
+                </CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {isEs
+                    ? 'Ficha un jugador libre liberando a 1 jugador de tu plantilla (manteniendo las 5 posiciones cubiertas).'
+                    : 'Sign an available free agent by waiving 1 player from your 18-man roster (keeping all 5 positions covered).'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['ALL', ...ALL_POSITIONS] as const).map((pos) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    onClick={() => {
+                      setFaPosFilter(pos);
+                    }}
+                    className={cn(
+                      'cursor-pointer rounded border px-2.5 py-1 text-xs font-semibold transition-colors',
+                      faPosFilter === pos
+                        ? 'border-primary/40 bg-primary/15 text-primary'
+                        : 'border-border bg-surface-deep text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {pos === 'ALL' ? (isEs ? 'Todos' : 'All') : pos}
+                  </button>
+                ))}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {freeAgentsQuery.isLoading ? (
+                <LoadingSkeletonCard />
+              ) : freeAgentsQuery.isError ? (
+                <ErrorFallbackCard
+                  title={isEs ? 'Error al cargar agentes libres' : 'Could not load free agents'}
+                  onRetry={() => {
+                    void freeAgentsQuery.refetch();
+                  }}
+                />
+              ) : (freeAgentsQuery.data?.freeAgents.length ?? 0) === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  {isEs
+                    ? 'No hay agentes libres disponibles en esta posición.'
+                    : 'No free agents available at this position.'}
                 </p>
               ) : (
-                <p className="text-muted-foreground">{t.transfersPage.constructorRules}</p>
-              )}
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={
-                offeredIds.length === 0 ||
-                requestedIds.length === 0 ||
-                createOfferMutation.isPending
-              }
-              onClick={() => {
-                if (ruleIssues.length > 0) {
-                  showToast({
-                    tone: 'warning',
-                    title: t.transfersPage.sendErrTitle,
-                    message: ruleIssues.join(' · '),
-                  });
-                  return;
-                }
-                createOfferMutation.mutate();
-              }}
-            >
-              <Send className="h-3.5 w-3.5" />
-              {createOfferMutation.isPending
-                ? t.transfersPage.processingBtn
-                : t.transfersPage.sendProposalBtn}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {transfersQuery.isError ? (
-        <ErrorFallbackCard
-          title={t.transfersPage.loadError}
-          description={
-            transfersQuery.error instanceof Error
-              ? transfersQuery.error.message
-              : t.common.loadErrorDesc
-          }
-        />
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="min-w-0 space-y-3">
-            <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
-              {f(t.transfersPage.incomingTitle, { count: incoming.length })}
-            </h2>
-            {incoming.length === 0 ? (
-              <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-                {t.transfersPage.noIncoming}
-              </p>
-            ) : (
-              incoming.map((offer) => (
-                <TradeOfferCard
-                  key={offer.id}
-                  offer={offer}
-                  resolvedStatus={offer.status}
-                  busy={acceptMutation.isPending || rejectMutation.isPending}
-                  onAccept={() => {
-                    acceptMutation.mutate({
-                      offerId: offer.id,
-                      counterpartyTeam: offer.counterpartyTeam,
-                    });
-                  }}
-                  onReject={() => {
-                    rejectMutation.mutate(offer.id);
-                  }}
-                />
-              ))
-            )}
-          </div>
-
-          <div className="min-w-0 space-y-3">
-            <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
-              {f(t.transfersPage.outgoingTitle, { count: outgoing.length })}
-            </h2>
-            {outgoing.length === 0 ? (
-              <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-                {t.transfersPage.noOutgoing}
-              </p>
-            ) : (
-              outgoing.map((offer) => (
-                <TradeOfferCard
-                  key={offer.id}
-                  offer={offer}
-                  resolvedStatus={offer.status}
-                  busy={cancelMutation.isPending}
-                  onWithdraw={() => {
-                    cancelMutation.mutate(offer.id);
-                  }}
-                />
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle>{f(t.transfersPage.historyTitle, { count: auditHistory.length })}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {auditHistory.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {f(t.transfersPage.noHistory, { leagueName: activeLeague.name })}
-            </p>
-          ) : (
-            auditHistory.map((item) => (
-              <div
-                key={item.id}
-                className="space-y-1.5 rounded-md border border-border/80 bg-surface-deep/75 px-2.5 py-2 text-xs sm:px-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <TeamLogo code={item.fromTeamCode} name={item.fromTeamName} size="sm" />
-                    <span className="truncate font-semibold text-foreground sm:hidden">
-                      {item.fromTeamCode}
-                    </span>
-                    <span className="hidden truncate font-semibold text-foreground sm:inline">
-                      {item.fromTeamName}
-                    </span>
-                    <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span className="truncate font-semibold text-foreground sm:hidden">
-                      {item.toTeamCode}
-                    </span>
-                    <span className="hidden truncate font-semibold text-foreground sm:inline">
-                      {item.toTeamName}
-                    </span>
-                    <TeamLogo code={item.toTeamCode} name={item.toTeamName} size="sm" />
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {Math.abs(item.cashTransferredNet) >= 0.05 ? (
-                      <Badge variant="primary" className="text-[10px]">
-                        {formatMillions(Math.abs(item.cashTransferredNet))}
-                      </Badge>
-                    ) : null}
-                    <span className="text-[10px] text-muted-foreground tabular-nums sm:text-[11px]">
-                      {new Date(item.executedAt).toLocaleString(locale, {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  {item.movedPlayers.map((p) => (
-                    <Badge
-                      key={p.id}
-                      variant="outline"
-                      {...getTriggerProps({
-                        id: p.id,
-                        name: p.name,
-                        position: p.position,
-                        role: p.role,
-                        priceMillions: p.priceMillions,
-                      })}
-                      className="cursor-pointer hover:border-primary/50"
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {(freeAgentsQuery.data?.freeAgents ?? []).map((fa) => (
+                    <div
+                      key={fa.id}
+                      className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface-deep/75 p-3 text-xs"
                     >
-                      {p.name} ({p.position})
-                    </Badge>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <PositionBadge position={fa.position} />
+                            <span className="truncate font-semibold text-foreground">
+                              {fa.name}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            OVR {fa.overallRating} · {fa.age} {t.common.yearsOld} · {fa.role}
+                          </p>
+                        </div>
+                        <Badge variant="primary">{formatMillions(fa.priceMillions)}</Badge>
+                      </div>
+                      <div className="grid grid-cols-6 gap-1 rounded bg-card/70 px-2 py-1 text-center text-[10px]">
+                        <span>ATQ {fa.offense}</span>
+                        <span>DEF {fa.defense}</span>
+                        <span>PAS {fa.playmaking}</span>
+                        <span>REB {fa.rebounding}</span>
+                        <span>FIS {fa.athleticism}</span>
+                        <span>IQ {fa.iq}</span>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={
+                          (freeAgentsQuery.data?.userBudgetMillions ?? 0) < fa.priceMillions
+                        }
+                        onClick={() => {
+                          setSigningFa(fa);
+                          const samePos = userRoster.find((p) => p.position === fa.position);
+                          setDropPlayerId(samePos?.id ?? userRoster[0]?.id ?? '');
+                        }}
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        {isEs ? 'Fichar jugador' : 'Sign player'}
+                      </Button>
+                    </div>
                   ))}
                 </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {(freeAgentsQuery.data?.recentClaims.length ?? 0) > 0 ? (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle>
+                  {isEs ? 'Movimientos recientes de waivers' : 'Recent Waiver Claims'}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-xs">
+                {(freeAgentsQuery.data?.recentClaims ?? []).map((claim) => (
+                  <div
+                    key={claim.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-surface-deep/70 px-3 py-2"
+                  >
+                    <span>
+                      <span className="font-semibold text-primary">
+                        {claim.freeAgentName} ({claim.freeAgentPosition})
+                      </span>{' '}
+                      · <span className="text-muted-foreground">{claim.status}</span>
+                    </span>
+                    <Badge variant="outline">{formatMillions(claim.bidMillions)}</Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <ModalDialog
+            open={signingFa !== null}
+            onClose={() => {
+              setSigningFa(null);
+            }}
+            title={
+              signingFa
+                ? isEs
+                  ? `Fichar a ${signingFa.name} (${signingFa.position})`
+                  : `Sign ${signingFa.name} (${signingFa.position})`
+                : ''
+            }
+            description={
+              signingFa
+                ? isEs
+                  ? `Coste: ${formatMillions(signingFa.priceMillions)}. Elige qué jugador de tu plantilla actual liberarás al mercado.`
+                  : `Cost: ${formatMillions(signingFa.priceMillions)}. Choose which player on your roster to waive.`
+                : ''
+            }
+          >
+            {signingFa ? (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="drop-player-select" className="text-xs font-semibold uppercase">
+                    {isEs ? 'Jugador a liberar' : 'Player to waive'}
+                  </label>
+                  <select
+                    id="drop-player-select"
+                    value={dropPlayerId}
+                    onChange={(e) => {
+                      setDropPlayerId(e.target.value);
+                    }}
+                    className="h-9 w-full rounded-md border border-border bg-surface-deep px-3 text-sm text-foreground"
+                  >
+                    {userRoster.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.position} · {p.name} (OVR {p.overallRating} ·{' '}
+                        {formatMillions(p.priceMillions)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSigningFa(null);
+                    }}
+                  >
+                    {t.common.cancel}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={!dropPlayerId || signFreeAgentMutation.isPending}
+                    onClick={() => {
+                      signFreeAgentMutation.mutate({
+                        freeAgentId: signingFa.id,
+                        dropPlayerId,
+                      });
+                    }}
+                  >
+                    {isEs ? 'Confirmar fichaje' : 'Confirm signing'}
+                  </Button>
+                </div>
               </div>
-            ))
+            ) : null}
+          </ModalDialog>
+        </div>
+      ) : (
+        <>
+          {counteringOffer ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/50 bg-primary/10 px-3.5 py-2.5 text-xs">
+              <span>
+                <span className="font-semibold text-primary">
+                  {isEs ? 'Modo contraoferta:' : 'Counteroffer mode:'}
+                </span>{' '}
+                {isEs
+                  ? `Ajusta jugadores o dinero para responder a ${counteringOffer.counterpartyTeam}.`
+                  : `Adjust players or cash to counter ${counteringOffer.counterpartyTeam}.`}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setCounteringOffer(null);
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+                {isEs ? 'Salir de contraoferta' : 'Cancel counter'}
+              </Button>
+            </div>
+          ) : null}
+
+          <Card>
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-3">
+              <div className="min-w-0">
+                <CardTitle className="flex items-center gap-2">
+                  <ArrowLeftRight className="h-4 w-4 text-primary" />
+                  {t.transfersPage.constructorTitle}
+                </CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t.transfersPage.constructorRules}
+                </p>
+              </div>
+              <select
+                aria-label={t.transfersPage.targetSelectAria}
+                disabled={counteringOffer !== null}
+                value={resolvedTargetTeamId ?? ''}
+                onChange={(e) => {
+                  setTargetTeamId(e.target.value);
+                  setRequestedIds([]);
+                }}
+                className="h-9 w-full max-w-full min-w-0 rounded-md border border-border bg-surface-deep px-3 text-sm text-foreground disabled:opacity-60 sm:w-auto"
+              >
+                {rivalTeams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name} ({team.code}) ·{' '}
+                    {team.isCpuControlled ? t.common.cpuShort : team.managerUsername}
+                  </option>
+                ))}
+              </select>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {userTeamQuery.isLoading || targetTeamQuery.isLoading ? (
+                <LoadingSkeletonCard />
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="min-w-0 space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <TeamLogo
+                          code={activeLeague.userTeamCode}
+                          name={activeLeague.userTeamName}
+                          size="sm"
+                        />
+                        <p className="text-xs font-semibold tracking-wider text-foreground uppercase">
+                          {f(t.transfersPage.yourSquadOfferTitle, { count: offeredIds.length })}
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold text-primary tabular-nums">
+                        {formatMillions(offeredPlayersValue)}
+                      </span>
+                    </div>
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                      {userRoster.map((player) => {
+                        const selected = offeredSet.has(player.id);
+                        const blockedInfo = blockedById.get(player.id);
+                        return (
+                          <button
+                            key={player.id}
+                            type="button"
+                            disabled={blockedInfo !== undefined}
+                            title={
+                              blockedInfo
+                                ? formatLockTooltip(
+                                    blockedInfo.remainingMatches,
+                                    blockedInfo.reason,
+                                  )
+                                : undefined
+                            }
+                            {...getTriggerProps(dtoToContextTarget(player))}
+                            onClick={() => {
+                              togglePlayer(player.id, offeredIds, setOfferedIds);
+                            }}
+                            className={
+                              blockedInfo
+                                ? 'flex w-full cursor-not-allowed items-center justify-between gap-2 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-left text-xs opacity-75'
+                                : selected
+                                  ? 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-primary bg-primary/15 px-2.5 py-1.5 text-left text-xs'
+                                  : 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-border/60 bg-card/65 px-2.5 py-1.5 text-left text-xs hover:border-border'
+                            }
+                          >
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
+                              <PlayerAvatar
+                                initials={player.initials}
+                                name={player.name}
+                                seed={player.id}
+                                teamCode={player.teamCode}
+                                size="sm"
+                              />
+                              <PositionBadge position={player.position} />
+                              <span className="truncate font-medium text-foreground">
+                                {player.name}
+                              </span>
+                              {blockedInfo ? (
+                                <Badge variant="warning" className="shrink-0">
+                                  {formatTransferLockBadge(
+                                    blockedInfo.remainingMatches,
+                                    blockedInfo.reason,
+                                    language,
+                                  )}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <span className="shrink-0 font-semibold text-muted-foreground tabular-nums">
+                              {formatMillions(player.priceMillions)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <TeamLogo code={targetTeamCode} name={targetTeamName} size="sm" />
+                        <p className="truncate text-xs font-semibold tracking-wider text-foreground uppercase">
+                          {f(t.transfersPage.targetSquadRequestTitle, {
+                            teamName: targetTeamName,
+                            count: requestedIds.length,
+                          })}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-primary tabular-nums">
+                        {formatMillions(requestedPlayersValue)}
+                      </span>
+                    </div>
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                      {targetRoster.map((player) => {
+                        const selected = requestedSet.has(player.id);
+                        const blockedInfo = blockedById.get(player.id);
+                        return (
+                          <button
+                            key={player.id}
+                            type="button"
+                            disabled={blockedInfo !== undefined}
+                            title={
+                              blockedInfo
+                                ? formatLockTooltip(
+                                    blockedInfo.remainingMatches,
+                                    blockedInfo.reason,
+                                  )
+                                : undefined
+                            }
+                            {...getTriggerProps(dtoToContextTarget(player))}
+                            onClick={() => {
+                              togglePlayer(player.id, requestedIds, setRequestedIds);
+                            }}
+                            className={
+                              blockedInfo
+                                ? 'flex w-full cursor-not-allowed items-center justify-between gap-2 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-left text-xs opacity-75'
+                                : selected
+                                  ? 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-primary bg-primary/15 px-2.5 py-1.5 text-left text-xs'
+                                  : 'flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-border/60 bg-card/65 px-2.5 py-1.5 text-left text-xs hover:border-border'
+                            }
+                          >
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
+                              <PlayerAvatar
+                                initials={player.initials}
+                                name={player.name}
+                                seed={player.id}
+                                teamCode={player.teamCode}
+                                size="sm"
+                              />
+                              <PositionBadge position={player.position} />
+                              <span className="truncate font-medium text-foreground">
+                                {player.name}
+                              </span>
+                              {blockedInfo ? (
+                                <Badge variant="warning" className="shrink-0">
+                                  {formatTransferLockBadge(
+                                    blockedInfo.remainingMatches,
+                                    blockedInfo.reason,
+                                    language,
+                                  )}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <span className="shrink-0 font-semibold text-muted-foreground tabular-nums">
+                              {formatMillions(player.priceMillions)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="cash-offered"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    {t.transfersPage.cashOfferedLabel}
+                  </label>
+                  <Input
+                    id="cash-offered"
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    placeholder={t.transfersPage.cashPlaceholder}
+                    value={cashOffered}
+                    onChange={(e) => {
+                      setCashOffered(e.target.value);
+                    }}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {cashOut > 0
+                      ? `${formatMillions(cashOut)} · ${formatExactCreditsFromMillions(cashOut, locale, t.common.creditsShort)}`
+                      : t.transfersPage.cashIncrementHint}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="cash-requested"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    {t.transfersPage.cashRequestedLabel}
+                  </label>
+                  <Input
+                    id="cash-requested"
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    placeholder={t.transfersPage.cashPlaceholder}
+                    value={cashRequested}
+                    onChange={(e) => {
+                      setCashRequested(e.target.value);
+                    }}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {cashIn > 0
+                      ? `${formatMillions(cashIn)} · ${formatExactCreditsFromMillions(cashIn, locale, t.common.creditsShort)}`
+                      : t.transfersPage.cashIncrementHint}
+                  </p>
+                </div>
+                <div className="col-span-2 space-y-1 md:col-span-1">
+                  <label
+                    htmlFor="trade-message"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    {t.transfersPage.noteLabel}
+                  </label>
+                  <Input
+                    id="trade-message"
+                    placeholder={t.transfersPage.notePlaceholder}
+                    value={message}
+                    onChange={(e) => {
+                      setMessage(e.target.value);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-deep/80 p-3 text-xs">
+                <div className="min-w-0 space-y-1">
+                  {ruleIssues.length === 0 ? (
+                    <p className="flex items-center gap-1.5 font-medium text-[var(--tone-success)]">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        {f(t.transfersPage.validPackageMsg, {
+                          offered: formatMillions(totalOfferedPackage),
+                          requested: formatMillions(totalRequestedPackage),
+                        })}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground">{t.transfersPage.constructorRules}</p>
+                  )}
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    offeredIds.length === 0 ||
+                    requestedIds.length === 0 ||
+                    createOfferMutation.isPending
+                  }
+                  onClick={() => {
+                    if (ruleIssues.length > 0) {
+                      showToast({
+                        tone: 'warning',
+                        title: t.transfersPage.sendErrTitle,
+                        message: ruleIssues.join(' · '),
+                      });
+                      return;
+                    }
+                    createOfferMutation.mutate();
+                  }}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {createOfferMutation.isPending
+                    ? t.transfersPage.processingBtn
+                    : counteringOffer
+                      ? isEs
+                        ? 'Enviar contraoferta'
+                        : 'Send counteroffer'
+                      : t.transfersPage.sendProposalBtn}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {transfersQuery.isError ? (
+            <ErrorFallbackCard
+              title={t.transfersPage.loadError}
+              description={
+                transfersQuery.error instanceof Error
+                  ? transfersQuery.error.message
+                  : t.common.loadErrorDesc
+              }
+            />
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="min-w-0 space-y-3">
+                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
+                  {f(t.transfersPage.incomingTitle, { count: incoming.length })}
+                </h2>
+                {incoming.length === 0 ? (
+                  <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+                    {t.transfersPage.noIncoming}
+                  </p>
+                ) : (
+                  incoming.map((offer) => (
+                    <TradeOfferCard
+                      key={offer.id}
+                      offer={offer}
+                      resolvedStatus={offer.status}
+                      busy={acceptMutation.isPending || rejectMutation.isPending}
+                      onAccept={() => {
+                        acceptMutation.mutate({
+                          offerId: offer.id,
+                          counterpartyTeam: offer.counterpartyTeam,
+                        });
+                      }}
+                      onReject={() => {
+                        rejectMutation.mutate(offer.id);
+                      }}
+                      onCounter={() => {
+                        if (offer.counterpartyTeamId) {
+                          setTargetTeamId(offer.counterpartyTeamId);
+                        }
+                        setOfferedIds(offer.offeredPlayers.map((p) => p.id));
+                        setRequestedIds(offer.requestedPlayers.map((p) => p.id));
+                        setCashOffered(
+                          offer.cashOfferedMillions > 0 ? String(offer.cashOfferedMillions) : '',
+                        );
+                        setCashRequested(
+                          offer.cashRequestedMillions > 0
+                            ? String(offer.cashRequestedMillions)
+                            : '',
+                        );
+                        setCounteringOffer({
+                          offerId: offer.id,
+                          counterpartyTeam: offer.counterpartyTeam,
+                        });
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    />
+                  ))
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-3">
+                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
+                  {f(t.transfersPage.outgoingTitle, { count: outgoing.length })}
+                </h2>
+                {outgoing.length === 0 ? (
+                  <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+                    {t.transfersPage.noOutgoing}
+                  </p>
+                ) : (
+                  outgoing.map((offer) => (
+                    <TradeOfferCard
+                      key={offer.id}
+                      offer={offer}
+                      resolvedStatus={offer.status}
+                      busy={cancelMutation.isPending}
+                      onWithdraw={() => {
+                        cancelMutation.mutate(offer.id);
+                      }}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
           )}
-        </CardContent>
-      </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>
+                {f(t.transfersPage.historyTitle, { count: auditHistory.length })}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {auditHistory.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {f(t.transfersPage.noHistory, { leagueName: activeLeague.name })}
+                </p>
+              ) : (
+                auditHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    className="space-y-1.5 rounded-md border border-border/80 bg-surface-deep/75 px-2.5 py-2 text-xs sm:px-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <TeamLogo code={item.fromTeamCode} name={item.fromTeamName} size="sm" />
+                        <span className="truncate font-semibold text-foreground sm:hidden">
+                          {item.fromTeamCode}
+                        </span>
+                        <span className="hidden truncate font-semibold text-foreground sm:inline">
+                          {item.fromTeamName}
+                        </span>
+                        <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span className="truncate font-semibold text-foreground sm:hidden">
+                          {item.toTeamCode}
+                        </span>
+                        <span className="hidden truncate font-semibold text-foreground sm:inline">
+                          {item.toTeamName}
+                        </span>
+                        <TeamLogo code={item.toTeamCode} name={item.toTeamName} size="sm" />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {Math.abs(item.cashTransferredNet) >= 0.05 ? (
+                          <Badge variant="primary" className="text-[10px]">
+                            {formatMillions(Math.abs(item.cashTransferredNet))}
+                          </Badge>
+                        ) : null}
+                        <span className="text-[10px] text-muted-foreground tabular-nums sm:text-[11px]">
+                          {new Date(item.executedAt).toLocaleString(locale, {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {item.movedPlayers.map((p) => (
+                        <Badge
+                          key={p.id}
+                          variant="outline"
+                          {...getTriggerProps({
+                            id: p.id,
+                            name: p.name,
+                            position: p.position,
+                            role: p.role,
+                            priceMillions: p.priceMillions,
+                          })}
+                          className="cursor-pointer hover:border-primary/50"
+                        >
+                          {p.name} ({p.position})
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

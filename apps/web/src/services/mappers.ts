@@ -170,6 +170,7 @@ export function mapMatchDtoToUi(dto: MatchFixtureDto, language: AppLanguage = 'e
 function mapTransferStatus(status: SharedTransferStatus): TradeOffer['status'] {
   if (status === 'ACCEPTED') return 'Aceptada';
   if (status === 'PENDING') return 'Pendiente';
+  if (status === 'COUNTERED') return 'Contraoferta';
   return 'Rechazada';
 }
 
@@ -214,6 +215,8 @@ export function mapTransferOfferDtoToUi(
       ? `${dto.proposingTeamName} (${dto.proposingTeamCode})`
       : `${dto.receivingTeamName} (${dto.receivingTeamCode})`,
     counterpartyCode: isIncoming ? dto.proposingTeamCode : dto.receivingTeamCode,
+    counterpartyTeamId: isIncoming ? dto.proposingTeamId : dto.receivingTeamId,
+    ...(dto.counterChainDepth !== undefined ? { counterChainDepth: dto.counterChainDepth } : {}),
     dateLabel: dto.responseNote
       ? `${dateLabel} · ${localizeTransferResponseNote(dto.responseNote, language)}`
       : dateLabel,

@@ -27,6 +27,7 @@ export interface PlayerInstanceWithTeamRow {
   readonly seasonPtsAvg: number;
   readonly seasonRebAvg: number;
   readonly seasonAstAvg: number;
+  readonly trainingFocus?: PlayerInstanceDto['trainingFocus'];
   readonly currentTeam: {
     readonly name: string;
     readonly code: string;
@@ -63,5 +64,6 @@ export function toPlayerInstanceDto(row: PlayerInstanceWithTeamRow): PlayerInsta
     seasonRebAvg: row.seasonRebAvg,
     seasonAstAvg: row.seasonAstAvg,
     ...(row.isRetired !== undefined ? { isRetired: row.isRetired } : {}),
+    ...(row.trainingFocus !== undefined ? { trainingFocus: row.trainingFocus } : {}),
   };
 }

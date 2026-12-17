@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { pickDefaultLineupForTeam } from '@dreamfive/database';
 import {
+  type LineupAutoSubEntryDto,
   type LineupDto,
   type Position,
   PROVISIONAL_GAME_CONFIG,
@@ -105,6 +106,14 @@ export class LineupsService {
         sfPlayerId: existing.sfPlayerId,
         pfPlayerId: existing.pfPlayerId,
         cPlayerId: existing.cPlayerId,
+        backupPgPlayerId: existing.backupPgPlayerId,
+        backupSgPlayerId: existing.backupSgPlayerId,
+        backupSfPlayerId: existing.backupSfPlayerId,
+        backupPfPlayerId: existing.backupPfPlayerId,
+        backupCPlayerId: existing.backupCPlayerId,
+        autoSubLog: Array.isArray(existing.autoSubLogJson)
+          ? (existing.autoSubLogJson as unknown as readonly LineupAutoSubEntryDto[])
+          : [],
         updatedAt: existing.updatedAt.toISOString(),
       };
     }
@@ -173,18 +182,32 @@ export class LineupsService {
       throw new BadRequestException('Debes alinear 5 jugadores distintos.');
     }
 
+    const backupSlots: {
+      readonly id: string | null | undefined;
+      readonly pos: Position;
+      readonly starterId: string;
+    }[] = [
+      { id: input.backupPgPlayerId, pos: 'PG', starterId: input.pgPlayerId },
+      { id: input.backupSgPlayerId, pos: 'SG', starterId: input.sgPlayerId },
+      { id: input.backupSfPlayerId, pos: 'SF', starterId: input.sfPlayerId },
+      { id: input.backupPfPlayerId, pos: 'PF', starterId: input.pfPlayerId },
+      { id: input.backupCPlayerId, pos: 'C', starterId: input.cPlayerId },
+    ];
+    const backupIds = backupSlots.flatMap((s) => (s.id ? [s.id] : []));
+    const allRequestedIds = [...new Set([...selectedIds, ...backupIds])];
+
     const ownedPlayers = await this.prisma.client.playerInstance.findMany({
       where: {
         leagueId,
         currentTeamId: leagueTeamId,
         isRetired: false,
-        id: { in: selectedIds },
+        id: { in: allRequestedIds },
       },
     });
 
-    if (ownedPlayers.length !== 5) {
+    if (ownedPlayers.length !== allRequestedIds.length) {
       throw new BadRequestException(
-        'Todos los titulares deben pertenecer a tu plantilla actual en esta liga.',
+        'Todos los titulares y suplentes deben pertenecer a tu plantilla actual en esta liga.',
       );
     }
 
@@ -206,6 +229,21 @@ export class LineupsService {
       }
     }
 
+    for (const slot of backupSlots) {
+      if (!slot.id) continue;
+      if (slot.id === slot.starterId) {
+        throw new BadRequestException(
+          `El suplente automático de ${slot.pos} no puede ser el mismo jugador que el titular.`,
+        );
+      }
+      const player = byId.get(slot.id);
+      if (player?.position !== slot.pos) {
+        throw new BadRequestException(
+          `El suplente seleccionado para ${slot.pos} no ocupa esa posición natural.`,
+        );
+      }
+    }
+
     const saved = await this.prisma.client.lineup.upsert({
       where: {
         leagueId_seasonId_leagueTeamId_roundNumber: {
@@ -221,6 +259,19 @@ export class LineupsService {
         sfPlayerId: input.sfPlayerId,
         pfPlayerId: input.pfPlayerId,
         cPlayerId: input.cPlayerId,
+        ...(input.backupPgPlayerId !== undefined
+          ? { backupPgPlayerId: input.backupPgPlayerId }
+          : {}),
+        ...(input.backupSgPlayerId !== undefined
+          ? { backupSgPlayerId: input.backupSgPlayerId }
+          : {}),
+        ...(input.backupSfPlayerId !== undefined
+          ? { backupSfPlayerId: input.backupSfPlayerId }
+          : {}),
+        ...(input.backupPfPlayerId !== undefined
+          ? { backupPfPlayerId: input.backupPfPlayerId }
+          : {}),
+        ...(input.backupCPlayerId !== undefined ? { backupCPlayerId: input.backupCPlayerId } : {}),
       },
       create: {
         leagueId,
@@ -232,6 +283,11 @@ export class LineupsService {
         sfPlayerId: input.sfPlayerId,
         pfPlayerId: input.pfPlayerId,
         cPlayerId: input.cPlayerId,
+        backupPgPlayerId: input.backupPgPlayerId ?? null,
+        backupSgPlayerId: input.backupSgPlayerId ?? null,
+        backupSfPlayerId: input.backupSfPlayerId ?? null,
+        backupPfPlayerId: input.backupPfPlayerId ?? null,
+        backupCPlayerId: input.backupCPlayerId ?? null,
         isLocked: false,
       },
     });
@@ -245,6 +301,14 @@ export class LineupsService {
       sfPlayerId: saved.sfPlayerId,
       pfPlayerId: saved.pfPlayerId,
       cPlayerId: saved.cPlayerId,
+      backupPgPlayerId: saved.backupPgPlayerId,
+      backupSgPlayerId: saved.backupSgPlayerId,
+      backupSfPlayerId: saved.backupSfPlayerId,
+      backupPfPlayerId: saved.backupPfPlayerId,
+      backupCPlayerId: saved.backupCPlayerId,
+      autoSubLog: Array.isArray(saved.autoSubLogJson)
+        ? (saved.autoSubLogJson as unknown as readonly LineupAutoSubEntryDto[])
+        : [],
       updatedAt: saved.updatedAt.toISOString(),
     };
   }

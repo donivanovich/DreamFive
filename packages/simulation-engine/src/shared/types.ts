@@ -4,6 +4,12 @@ export type EnginePlayerRole = 'SUPERSTAR' | 'STAR' | 'STARTER' | 'ROTATION' | '
 
 export type EngineAvailability = 'HEALTHY' | 'QUESTIONABLE' | 'INJURED' | 'SUSPENDED';
 
+export type EngineTacticalPlan =
+  'BALANCED' | 'FAST_PACE' | 'LOCKDOWN_DEFENSE' | 'PERIMETER_SHOOTING' | 'SHORT_ROTATION';
+
+export type EngineTrainingFocus =
+  'OFFENSE' | 'DEFENSE' | 'PLAYMAKING' | 'REBOUNDING' | 'ATHLETICISM' | 'IQ';
+
 export interface EngineScoringWeights {
   readonly pts: number;
   readonly reb: number;
@@ -55,6 +61,7 @@ export interface EngineTeamInput {
   readonly name: string;
   readonly code: string;
   readonly roster: readonly EnginePlayerInput[];
+  readonly tacticalPlan?: EngineTacticalPlan;
 }
 
 export interface SimulatedPlayerBox {

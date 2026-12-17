@@ -1,7 +1,11 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
-import { LeagueMemberGuard } from '../../common/auth.guards.js';
+import {
+  CurrentMembership,
+  LeagueMemberGuard,
+  type LeagueMembershipContext,
+} from '../../common/auth.guards.js';
 import { StatisticsService } from './statistics.service.js';
 
 @ApiTags('statistics')
@@ -12,7 +16,11 @@ export class StatisticsController {
   constructor(private readonly statisticsService: StatisticsService) {}
 
   @Get()
-  getStatistics(@Param('leagueId') leagueId: string) {
-    return this.statisticsService.getLeagueStatistics(leagueId);
+  getStatistics(
+    @Param('leagueId') leagueId: string,
+    @CurrentMembership() membership: LeagueMembershipContext,
+    @Query('seasonId') seasonId?: string,
+  ) {
+    return this.statisticsService.getLeagueStatistics(leagueId, membership.leagueTeamId, seasonId);
   }
 }

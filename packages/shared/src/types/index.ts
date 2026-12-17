@@ -7,22 +7,30 @@ import type {
   LeagueRole,
   LeagueStatus,
   MarketMode,
+  MatchStage,
   MatchStatus,
   PlayerRole,
   Position,
+  SeasonAwardType,
+  SeasonPhase,
   SeasonStatus,
+  TacticalPlan,
+  TrainingFocus,
   TransferStatus,
   UserAccountRole,
+  WaiverClaimStatus,
 } from '../enums/index.js';
-import type { ScoringWeightsConfig } from '../constants/index.js';
+import type { LeagueRulesConfig, ScoringWeightsConfig } from '../constants/index.js';
 import type {
   advanceGameClockSchema,
   confirmEmailChangeSchema,
   confirmPasswordResetSchema,
+  counterTransferOfferSchema,
   createLeagueSchema,
   createTransferOfferSchema,
   deleteAccountSchema,
   inviteByTagSchema,
+  leaveLeagueSchema,
   loginSchema,
   registerSchema,
   requestEmailChangeSchema,
@@ -30,9 +38,15 @@ import type {
   resendVerificationSchema,
   respondInvitationSchema,
   respondTransferOfferSchema,
+  sendLeagueChatMessageSchema,
+  signFreeAgentSchema,
+  transferPresidencySchema,
+  updateLeagueRulesSchema,
   updateLineupSchema,
   updatePreferencesSchema,
   updateProfileSchema,
+  updateTacticalPlanSchema,
+  updateTrainingFocusSchema,
   validatePasswordResetSchema,
   verifyEmailSchema,
 } from '../schemas/index.js';
@@ -56,6 +70,14 @@ export type UpdateLineupInput = z.infer<typeof updateLineupSchema>;
 export type CreateTransferOfferInput = z.infer<typeof createTransferOfferSchema>;
 export type RespondTransferOfferInput = z.infer<typeof respondTransferOfferSchema>;
 export type AdvanceGameClockInput = z.infer<typeof advanceGameClockSchema>;
+export type UpdateTrainingFocusInput = z.infer<typeof updateTrainingFocusSchema>;
+export type SignFreeAgentInput = z.infer<typeof signFreeAgentSchema>;
+export type CounterTransferOfferInput = z.infer<typeof counterTransferOfferSchema>;
+export type UpdateTacticalPlanInput = z.infer<typeof updateTacticalPlanSchema>;
+export type UpdateLeagueRulesInput = z.infer<typeof updateLeagueRulesSchema>;
+export type SendLeagueChatMessageInput = z.infer<typeof sendLeagueChatMessageSchema>;
+export type LeaveLeagueInput = z.infer<typeof leaveLeagueSchema>;
+export type TransferPresidencyInput = z.infer<typeof transferPresidencySchema>;
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -184,6 +206,7 @@ export interface PlayerInstanceDto {
   readonly seasonRebAvg: number;
   readonly seasonAstAvg: number;
   readonly isRetired?: boolean;
+  readonly trainingFocus?: TrainingFocus | null;
 }
 
 export interface PlayerMatchStatDpBreakdownDto {
@@ -264,6 +287,15 @@ export interface LeagueMailListResponseDto {
   readonly items: readonly LeagueMailDto[];
 }
 
+export interface LineupAutoSubEntryDto {
+  readonly position: Position;
+  readonly originalPlayerId: string;
+  readonly originalPlayerName: string;
+  readonly substitutePlayerId: string;
+  readonly substitutePlayerName: string;
+  readonly reason: AvailabilityStatus;
+}
+
 export interface LineupDto {
   readonly roundNumber: number;
   readonly isLocked: boolean;
@@ -273,6 +305,12 @@ export interface LineupDto {
   readonly sfPlayerId: string | null;
   readonly pfPlayerId: string | null;
   readonly cPlayerId: string | null;
+  readonly backupPgPlayerId?: string | null;
+  readonly backupSgPlayerId?: string | null;
+  readonly backupSfPlayerId?: string | null;
+  readonly backupPfPlayerId?: string | null;
+  readonly backupCPlayerId?: string | null;
+  readonly autoSubLog?: readonly LineupAutoSubEntryDto[];
   readonly updatedAt: string;
 }
 
@@ -310,6 +348,8 @@ export type PlayerSortField =
 export interface MatchFixtureDto {
   readonly id: string;
   readonly roundNumber: number;
+  readonly stage?: MatchStage;
+  readonly bracketSlot?: number | null;
   readonly scheduledAt: string;
   readonly simulatedAt: string | null;
   readonly status: MatchStatus;
@@ -414,6 +454,8 @@ export interface TransferOfferDto {
   readonly cashRequestedMillions: number;
   readonly status: TransferStatus;
   readonly responseNote: string | null;
+  readonly parentOfferId?: string | null;
+  readonly counterChainDepth?: number;
   readonly createdAt: string;
   readonly respondedAt: string | null;
 }
@@ -438,6 +480,10 @@ export interface SeasonSummaryDto {
   readonly totalRounds: number;
   readonly currentRoundNumber: number;
   readonly status: SeasonStatus;
+  readonly phase?: SeasonPhase;
+  readonly championTeamId?: string | null;
+  readonly championTeamName?: string | null;
+  readonly championTeamCode?: string | null;
   readonly startedAt: string;
   readonly endedAt: string | null;
 }
@@ -506,4 +552,183 @@ export interface SyncClockResponseDto {
   readonly currentRoundNumber: number;
   readonly deletedFutureSeasonsCount: number;
   readonly revertedMatchesCount: number;
+}
+
+// --- DTOs para F1–F13 -------------------------------------------------------
+
+export interface SeasonAwardDto {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly seasonNumber: number;
+  readonly seasonName: string;
+  readonly awardType: SeasonAwardType;
+  readonly playerInstanceId: string;
+  readonly playerName: string;
+  readonly playerPosition: Position;
+  readonly leagueTeamId: string;
+  readonly teamName: string;
+  readonly teamCode: string;
+  readonly metricValue: number;
+  readonly summary: string;
+  readonly rewardMillions: number;
+}
+
+export interface PlayoffBracketMatchDto {
+  readonly matchId: string;
+  readonly stage: MatchStage;
+  readonly roundNumber: number;
+  readonly bracketSlot: number;
+  readonly status: MatchStatus;
+  readonly scheduledAt: string;
+  readonly homeTeamId: string;
+  readonly homeTeamName: string;
+  readonly homeTeamCode: string;
+  readonly homeSeed: number | null;
+  readonly homeScore: number | null;
+  readonly awayTeamId: string;
+  readonly awayTeamName: string;
+  readonly awayTeamCode: string;
+  readonly awaySeed: number | null;
+  readonly awayScore: number | null;
+  readonly winnerTeamId: string | null;
+}
+
+export interface PlayoffBracketDto {
+  readonly seasonId: string;
+  readonly seasonName: string;
+  readonly phase: SeasonPhase;
+  readonly playoffsEnabled: boolean;
+  readonly championTeamId: string | null;
+  readonly championTeamName: string | null;
+  readonly championTeamCode: string | null;
+  readonly quarterfinals: readonly PlayoffBracketMatchDto[];
+  readonly semifinals: readonly PlayoffBracketMatchDto[];
+  readonly final: PlayoffBracketMatchDto | null;
+}
+
+export interface FreeAgentDto {
+  readonly id: string;
+  readonly name: string;
+  readonly initials: string;
+  readonly position: Position;
+  readonly role: PlayerRole;
+  readonly age: number;
+  readonly priceMillions: number;
+  readonly overallRating: number;
+  readonly offense: number;
+  readonly defense: number;
+  readonly playmaking: number;
+  readonly rebounding: number;
+  readonly athleticism: number;
+  readonly iq: number;
+  readonly listedAt: string;
+}
+
+export interface WaiverClaimDto {
+  readonly id: string;
+  readonly freeAgentId: string;
+  readonly freeAgentName: string;
+  readonly freeAgentPosition: Position;
+  readonly dropPlayerInstanceId: string;
+  readonly bidMillions: number;
+  readonly status: WaiverClaimStatus;
+  readonly createdAt: string;
+}
+
+export interface LeagueChatMessageDto {
+  readonly id: string;
+  readonly leagueId: string;
+  readonly userId: string;
+  readonly username: string;
+  readonly userTag: string;
+  readonly userAvatarUrl: string | null;
+  readonly leagueTeamId: string | null;
+  readonly teamCode: string | null;
+  readonly content: string;
+  readonly createdAt: string;
+}
+
+export interface LeagueAlertItemDto {
+  readonly id: string;
+  readonly type: 'TRADE' | 'INJURY' | 'LINEUP';
+  readonly severity: 'info' | 'warning' | 'danger';
+  readonly title: string;
+  readonly message: string;
+  readonly actionPath: string;
+  readonly createdAt: string;
+}
+
+export interface LeagueAlertsResponseDto {
+  readonly items: readonly LeagueAlertItemDto[];
+  readonly counts: {
+    readonly trade: number;
+    readonly injury: number;
+    readonly lineup: number;
+    readonly total: number;
+  };
+}
+
+export interface LeagueAnalyticsDto {
+  readonly seasonId: string;
+  readonly seasonName: string;
+  readonly leadersByFp: readonly PlayerInstanceDto[];
+  readonly leadersByPts: readonly PlayerInstanceDto[];
+  readonly leadersByReb: readonly PlayerInstanceDto[];
+  readonly leadersByAst: readonly PlayerInstanceDto[];
+  readonly leadersByDefense: readonly {
+    readonly playerId: string;
+    readonly name: string;
+    readonly position: Position;
+    readonly teamCode: string;
+    readonly stlTotal: number;
+    readonly blkTotal: number;
+    readonly defScore: number;
+  }[];
+  readonly medicalReport: readonly {
+    readonly playerId: string;
+    readonly name: string;
+    readonly position: Position;
+    readonly teamCode: string;
+    readonly status: AvailabilityStatus;
+    readonly statusNote: string | null;
+    readonly gamesOutRemaining: number;
+  }[];
+  readonly userTeamRoundTrend: readonly {
+    readonly roundNumber: number;
+    readonly totalFp: number;
+  }[];
+  readonly userPositionalContribution: readonly {
+    readonly position: Position;
+    readonly totalFp: number;
+    readonly sharePercent: number;
+  }[];
+  readonly tacticalPlan: TacticalPlan;
+  readonly rules: LeagueRulesConfig;
+}
+
+export interface LeagueRecordsArchiveDto {
+  readonly seasons: readonly SeasonSummaryDto[];
+  readonly awards: readonly SeasonAwardDto[];
+  readonly highestRoundScore: {
+    readonly seasonName: string;
+    readonly roundNumber: number;
+    readonly teamName: string;
+    readonly teamCode: string;
+    readonly totalFp: number;
+  } | null;
+  readonly allTimeTopPlayers: readonly {
+    readonly playerInstanceId: string;
+    readonly name: string;
+    readonly position: Position;
+    readonly teamCode: string;
+    readonly totalFp: number;
+    readonly gamesPlayed: number;
+    readonly avgFp: number;
+  }[];
+  readonly championshipTally: readonly {
+    readonly leagueTeamId: string;
+    readonly teamName: string;
+    readonly teamCode: string;
+    readonly titles: number;
+  }[];
 }

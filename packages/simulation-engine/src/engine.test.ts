@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceUnavailableStatusOneRound,
   buildDailyRoundCounts,
+  buildQuarterfinalPlayoffFixtures,
   calculatePlayerDreamPointsBreakdown,
   calculatePlayerFantasyPoints,
   createSeededRng,
@@ -10,6 +11,7 @@ import {
   distributeRoundsAcrossMonth,
   evaluatePlayerProgression,
   generateDoubleRoundRobinFixtures,
+  generateFreeAgentPoolBlueprints,
   generateInitialUniverseCatalog,
   getDaysInCalendarMonth,
   recalculateMarketPrices,
@@ -576,5 +578,99 @@ describe('simulación de partidos, puntuación configurable, bajas y economía',
 
     expect(dqReasonsSeen.size).toBeGreaterThan(0);
     expect(negativeScoreSeen).toBe(true);
+  });
+
+  it('genera playoffs Top-8 (1v8, 4v5, 2v7, 3v6), pool determinista de agentes libres, entrenos y planes tácticos', () => {
+    // F1: Quarterfinals seeding
+    const seeds = Array.from({ length: 8 }, (_, idx) => `seed-${String(idx + 1)}`);
+    const qf = buildQuarterfinalPlayoffFixtures({
+      seededTeamIds: seeds,
+      baseRoundNumber: 58,
+      startAfterMs: Date.parse('2026-12-20T18:00:00.000Z'),
+    });
+    expect(qf).toHaveLength(4);
+    expect(qf.map((m) => [m.homeTeamId, m.awayTeamId, m.bracketSlot])).toEqual([
+      ['seed-1', 'seed-8', 1],
+      ['seed-4', 'seed-5', 2],
+      ['seed-2', 'seed-7', 3],
+      ['seed-3', 'seed-6', 4],
+    ]);
+
+    // F4: Deterministic 20 free agents covering all 5 positions
+    const fa1 = generateFreeAgentPoolBlueprints({ seed: 'league-fa-seed', existingNames: [] });
+    const fa2 = generateFreeAgentPoolBlueprints({ seed: 'league-fa-seed', existingNames: [] });
+    expect(fa1).toHaveLength(20);
+    expect(fa1[0]?.fullName).toBe(fa2[0]?.fullName);
+    const faPositions = new Set(fa1.map((p) => p.position));
+    expect(faPositions.size).toBe(5);
+    for (const fa of fa1) {
+      expect(fa.basePriceMillions).toBeGreaterThan(0);
+      expect(fa.overallRating).toBeGreaterThanOrEqual(55);
+    }
+
+    // F2: Training focus progression
+    const focused = evaluatePlayerProgression({
+      input: {
+        age: 22,
+        role: 'STARTER',
+        overallRating: 78,
+        avgFantasyPoints: 8,
+        gamesPlayed: 5,
+        trainingFocus: 'OFFENSE',
+      },
+      teamAlreadyHasSuperstar: false,
+      config: { evaluateEveryGames: 5, promoteMinFpDelta: 2.5, demoteMaxFpDelta: -2.5 },
+      rng: createSeededRng('training-focus-seed'),
+    });
+    expect(focused.overallDelta).toBeGreaterThanOrEqual(0);
+    expect(focused.newOverallRating).toBeLessThanOrEqual(99);
+
+    // F7: Tactical plans execute deterministically without breaking invariants
+    const catalog = generateInitialUniverseCatalog('tactics-catalog');
+    const buildWithPlan = (
+      code: string,
+      tacticalPlan: 'FAST_PACE' | 'LOCKDOWN_DEFENSE' | 'PERIMETER_SHOOTING' | 'SHORT_ROTATION',
+    ) => ({
+      id: `t-${code}`,
+      name: `Team ${code}`,
+      code,
+      tacticalPlan,
+      roster: catalog.players
+        .filter((p) => p.templateTeamCode === code)
+        .map<EnginePlayerInput>((p, idx) => ({
+          id: `${code}-${String(idx)}`,
+          name: p.fullName,
+          position: p.position,
+          role: p.initialRole,
+          age: p.age,
+          status: 'HEALTHY',
+          overallRating: p.overallRating,
+          offense: p.offense,
+          defense: p.defense,
+          playmaking: p.playmaking,
+          rebounding: p.rebounding,
+          athleticism: p.athleticism,
+          iq: p.iq,
+          priceMillions: p.basePriceMillions,
+        })),
+    });
+
+    const simFast = simulateBasketballMatch({
+      homeTeam: buildWithPlan('LAR', 'FAST_PACE'),
+      awayTeam: buildWithPlan('LAG', 'LOCKDOWN_DEFENSE'),
+      seed: 'tactics-seed-1',
+      scoringWeights: DEFAULT_WEIGHTS,
+      injuryConfig: DEFAULT_INJURY_CONFIG,
+    });
+    const simFastRepeat = simulateBasketballMatch({
+      homeTeam: buildWithPlan('LAR', 'FAST_PACE'),
+      awayTeam: buildWithPlan('LAG', 'LOCKDOWN_DEFENSE'),
+      seed: 'tactics-seed-1',
+      scoringWeights: DEFAULT_WEIGHTS,
+      injuryConfig: DEFAULT_INJURY_CONFIG,
+    });
+    expect(simFast.homeScore).toBe(simFastRepeat.homeScore);
+    expect(simFast.awayScore).toBe(simFastRepeat.awayScore);
+    expect(simFast.homeScore).not.toBe(simFast.awayScore);
   });
 });

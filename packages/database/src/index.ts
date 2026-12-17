@@ -12,9 +12,12 @@ import { Prisma, PrismaClient } from './generated/prisma/client.js';
 export { Prisma, PrismaClient };
 export type * from './generated/prisma/client.js';
 export * from './security/password.js';
+export * from './services/free-agents-engine.js';
 export * from './services/league-bootstrap.js';
 export * from './services/league-deletion.js';
 export * from './services/league-mail.js';
+export * from './services/league-membership.js';
+export * from './services/playoffs-and-awards.js';
 export * from './services/simulation-runner.js';
 export * from './services/transfer-engine.js';
 
