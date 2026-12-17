@@ -1,8 +1,10 @@
 import type { LeagueRulesConfig } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BarChart2,
   Check,
   Crown,
+  LayoutGrid,
   LogOut,
   MailPlus,
   Plus,
@@ -26,6 +28,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/toast-context';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatStatNumber } from '@/lib/formatters';
@@ -60,6 +64,11 @@ export function LeaguesPage() {
     readonly userId: string;
     readonly username: string;
   } | null>(null);
+  const [membersView, setMembersView] = usePersistedViewMode<'visual' | 'cards'>(
+    'dreamfive.leaguesMembersView',
+    'visual',
+    ['visual', 'cards'],
+  );
 
   const hasActivePresidency = leagues.some(
     (l) => l.userRole === 'PRESIDENT' && l.status === 'ACTIVE',
@@ -438,6 +447,25 @@ export function LeaguesPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <ViewModeToggle
+                ariaLabel={isEs ? 'Vista de miembros' : 'Members view mode'}
+                value={membersView}
+                onChange={setMembersView}
+                options={[
+                  {
+                    value: 'visual',
+                    label: isEs ? 'Visual' : 'Visual',
+                    icon: BarChart2,
+                    testId: 'leagues-members-visual',
+                  },
+                  {
+                    value: 'cards',
+                    label: isEs ? 'Tarjetas' : 'Cards',
+                    icon: LayoutGrid,
+                    testId: 'leagues-members-cards',
+                  },
+                ]}
+              />
               <Button
                 variant="outline"
                 size="sm"
@@ -487,6 +515,130 @@ export function LeaguesPage() {
                     : t.common.loadErrorDesc
                 }
               />
+            ) : membersView === 'visual' ? (
+              (() => {
+                const sortedMembers = [...(activeLeagueDetailQuery.data?.members ?? [])].sort(
+                  (a, b) => a.rank - b.rank,
+                );
+                const maxMemberDp = Math.max(
+                  1,
+                  ...sortedMembers.map((m) => Math.max(0, m.fantasyPoints)),
+                );
+                return (
+                  <div data-testid="leagues-members-ladder" className="space-y-2">
+                    {sortedMembers.map((member) => {
+                      const barPct = Math.max(
+                        6,
+                        Math.round((Math.max(0, member.fantasyPoints) / maxMemberDp) * 100),
+                      );
+                      const isSelf = member.userId === user?.id;
+                      return (
+                        <div
+                          key={member.userId}
+                          className={`rounded-lg border px-3 py-2.5 text-xs ${
+                            isSelf
+                              ? 'border-primary/45 bg-primary/10'
+                              : 'border-border bg-surface-deep/75'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="w-6 shrink-0 font-display text-sm font-bold text-primary tabular-nums">
+                                #{member.rank}
+                              </span>
+                              <UserAvatar
+                                initials={member.initials}
+                                username={member.username}
+                                avatarUrl={member.avatarUrl ?? null}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-semibold text-foreground">
+                                    {member.username}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {member.tag}
+                                  </span>
+                                  <Badge
+                                    variant={member.role === 'PRESIDENT' ? 'primary' : 'outline'}
+                                  >
+                                    {member.role === 'PRESIDENT' ? (
+                                      <Crown className="h-3 w-3" />
+                                    ) : null}
+                                    {translateLeagueRole(member.role, language)}
+                                  </Badge>
+                                </div>
+                                <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                  <TeamLogo
+                                    code={member.teamCode}
+                                    name={member.teamName}
+                                    size="sm"
+                                  />
+                                  <span className="truncate">
+                                    {member.teamName} ({member.teamCode})
+                                  </span>
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="font-display text-sm font-bold text-foreground tabular-nums">
+                                {formatStatNumber(member.fantasyPoints)}{' '}
+                                <span className="text-[10px] font-normal text-muted-foreground">
+                                  {t.common.dp}
+                                </span>
+                              </span>
+                              {activeLeague.userRole === 'PRESIDENT' &&
+                              member.userId !== user?.id ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    title={isEs ? 'Ceder presidencia' : 'Transfer presidency'}
+                                    onClick={() => {
+                                      setMemberAction({
+                                        type: 'transfer',
+                                        userId: member.userId,
+                                        username: member.username,
+                                      });
+                                    }}
+                                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-primary"
+                                  >
+                                    <Crown className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={isEs ? 'Expulsar mánager' : 'Kick manager'}
+                                    onClick={() => {
+                                      setMemberAction({
+                                        type: 'kick',
+                                        userId: member.userId,
+                                        username: member.username,
+                                      });
+                                    }}
+                                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:border-destructive/60 hover:text-destructive"
+                                  >
+                                    <UserMinus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isSelf ? 'bg-primary' : 'bg-primary/65'
+                              }`}
+                              style={{ width: `${String(barPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
             ) : (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {(activeLeagueDetailQuery.data?.members ?? []).map((member) => (

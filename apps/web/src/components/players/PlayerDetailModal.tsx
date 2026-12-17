@@ -1,6 +1,6 @@
 import { localizeDisciplineReason, localizeDisqualificationReason } from '@dreamfive/shared';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, TrendingUp } from 'lucide-react';
+import { BarChart3, Hexagon, LayoutGrid, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -15,6 +15,9 @@ import { PlayerValuationChart } from '@/components/players/PlayerValuationChart'
 import { Badge } from '@/components/ui/Badge';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/toast-context';
+import { AttributeRadarChart } from '@/components/visuals/AttributeRadarChart';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions, formatStatNumber } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -36,6 +39,11 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
   const [overridePlayerId, setOverridePlayerId] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PlayerDetailTab>('games');
+  const [attrViewMode, setAttrViewMode] = usePersistedViewMode(
+    'dreamfive.playerAttrViewMode',
+    'radar',
+    ['radar', 'classic'] as const,
+  );
   const lastErrorKeyRef = useRef<string | null>(null);
 
   if (playerId !== prevPropPlayerId) {
@@ -267,27 +275,74 @@ export function PlayerDetailModal({ leagueId, playerId, onClose }: PlayerDetailM
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {(
-                [
-                  [t.playerUi.attrOffense, detailQuery.data.player.offense],
-                  [t.playerUi.attrDefense, detailQuery.data.player.defense],
-                  [t.playerUi.attrPlaymaking, detailQuery.data.player.playmaking],
-                  [t.playerUi.attrRebounding, detailQuery.data.player.rebounding],
-                  [t.playerUi.attrAthleticism, detailQuery.data.player.athleticism],
-                  [t.playerUi.attrIq, detailQuery.data.player.iq],
-                ] as const
-              ).map(([label, val]) => (
-                <div
-                  key={label}
-                  className="flex items-center justify-between rounded-md border border-border/80 bg-surface-deep/55 px-3 py-2"
-                >
-                  <span className="truncate text-muted-foreground">{label}</span>
-                  <span className="font-display text-sm font-bold text-foreground tabular-nums">
-                    {val}
-                  </span>
+            <div className="space-y-2 rounded-lg border border-border/80 bg-surface-deep/45 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  {language === 'es' ? 'Perfil de atributos' : 'Attribute Profile'}
+                </span>
+                <ViewModeToggle
+                  value={attrViewMode}
+                  onChange={setAttrViewMode}
+                  ariaLabel={language === 'es' ? 'Vista de atributos' : 'Attributes view'}
+                  options={[
+                    {
+                      value: 'radar',
+                      label: 'Radar',
+                      icon: Hexagon,
+                    },
+                    {
+                      value: 'classic',
+                      label: language === 'es' ? 'Clásica' : 'Classic',
+                      icon: LayoutGrid,
+                    },
+                  ]}
+                />
+              </div>
+
+              {attrViewMode === 'radar' ? (
+                <AttributeRadarChart
+                  language={language}
+                  series={[
+                    {
+                      name: uiPlayer.name,
+                      values: {
+                        offense: detailQuery.data.player.offense,
+                        defense: detailQuery.data.player.defense,
+                        playmaking: detailQuery.data.player.playmaking,
+                        rebounding: detailQuery.data.player.rebounding,
+                        athleticism: detailQuery.data.player.athleticism,
+                        iq: detailQuery.data.player.iq,
+                      },
+                      strokeClass: 'stroke-primary',
+                      fillClass: 'fill-primary/25',
+                      dotClass: 'fill-primary',
+                    },
+                  ]}
+                />
+              ) : (
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  {(
+                    [
+                      [t.playerUi.attrOffense, detailQuery.data.player.offense],
+                      [t.playerUi.attrDefense, detailQuery.data.player.defense],
+                      [t.playerUi.attrPlaymaking, detailQuery.data.player.playmaking],
+                      [t.playerUi.attrRebounding, detailQuery.data.player.rebounding],
+                      [t.playerUi.attrAthleticism, detailQuery.data.player.athleticism],
+                      [t.playerUi.attrIq, detailQuery.data.player.iq],
+                    ] as const
+                  ).map(([label, val]) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between rounded-md border border-border/80 bg-surface-deep/55 px-3 py-2"
+                    >
+                      <span className="truncate text-muted-foreground">{label}</span>
+                      <span className="font-display text-sm font-bold text-foreground tabular-nums">
+                        {val}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           </div>
 

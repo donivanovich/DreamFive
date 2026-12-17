@@ -21,6 +21,7 @@ export function TradeOfferCard({
   offer,
   resolvedStatus,
   busy = false,
+  showVisualScale = false,
   onAccept,
   onReject,
   onCounter,
@@ -29,6 +30,7 @@ export function TradeOfferCard({
   readonly offer: TradeOffer;
   readonly resolvedStatus: TradeOffer['status'];
   readonly busy?: boolean;
+  readonly showVisualScale?: boolean;
   readonly onAccept?: () => void;
   readonly onReject?: () => void;
   readonly onCounter?: () => void;
@@ -36,6 +38,15 @@ export function TradeOfferCard({
 }) {
   const { getTriggerProps, inspectPlayer } = usePlayerContextMenu();
   const { language, t } = useI18n();
+
+  const leftTotal =
+    offer.offeredPlayers.reduce((sum, p) => sum + p.priceMillions, 0) + offer.cashOfferedMillions;
+  const rightTotal =
+    offer.requestedPlayers.reduce((sum, p) => sum + p.priceMillions, 0) +
+    offer.cashRequestedMillions;
+  const combinedTotal = Math.max(0.1, leftTotal + rightTotal);
+  const leftSharePct = Math.round((leftTotal / combinedTotal) * 100);
+  const rightSharePct = 100 - leftSharePct;
 
   return (
     <Card>
@@ -68,6 +79,32 @@ export function TradeOfferCard({
             </Badge>
           </div>
         </div>
+
+        {showVisualScale ? (
+          <div className="space-y-1 rounded-md border border-border/70 bg-surface-deep/70 px-2.5 py-2 text-[11px]">
+            <div className="flex items-center justify-between font-mono tabular-nums">
+              <span className="font-semibold text-primary">
+                {formatMillions(leftTotal)} ({leftSharePct}%)
+              </span>
+              <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                {language === 'es' ? 'Balanza de valor' : 'Value Balance'}
+              </span>
+              <span className="font-semibold text-sky-400">
+                {formatMillions(rightTotal)} ({rightSharePct}%)
+              </span>
+            </div>
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full bg-primary transition-all"
+                style={{ width: `${String(leftSharePct)}%` }}
+              />
+              <div
+                className="h-full border-l border-card bg-sky-400 transition-all"
+                style={{ width: `${String(rightSharePct)}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-3">
           <div className="min-w-0 space-y-1.5 rounded-md border border-border bg-surface-deep/80 p-2 sm:space-y-2 sm:p-3">

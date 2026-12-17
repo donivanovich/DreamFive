@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BarChart3, Trophy } from 'lucide-react';
+import { BarChart2, BarChart3, List, Trophy } from 'lucide-react';
 import { useState } from 'react';
 
 import { usePlayerContextMenu } from '@/components/players/player-context';
@@ -11,6 +11,9 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { StandingsGapLadder } from '@/components/visuals/StandingsGapLadder';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatStatNumber } from '@/lib/formatters';
@@ -24,6 +27,10 @@ export function RankingsPage() {
   const isEs = language === 'es';
   const leagueId = activeLeague?.id ?? null;
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+  const [viewMode, setViewMode] = usePersistedViewMode('dreamfive.rankingsViewMode', 'table', [
+    'visual',
+    'table',
+  ] as const);
 
   const seasonsQuery = useQuery({
     queryKey: ['league', leagueId, 'seasons'],
@@ -62,6 +69,23 @@ export function RankingsPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <ViewModeToggle
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel={isEs ? 'Vista de clasificación' : 'Standings view'}
+              options={[
+                {
+                  value: 'visual',
+                  label: isEs ? 'Escalera' : 'Ladder',
+                  icon: BarChart2,
+                },
+                {
+                  value: 'table',
+                  label: isEs ? 'Tabla' : 'Table',
+                  icon: List,
+                },
+              ]}
+            />
             {seasons.length > 1 ? (
               <select
                 aria-label={isEs ? 'Temporada' : 'Season'}
@@ -137,11 +161,18 @@ export function RankingsPage() {
           ) : null}
 
           <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-            <StandingsTable
-              entries={standings}
-              compact={preferences.compactTables}
-              showPlayoffCutline
-            />
+            {viewMode === 'visual' ? (
+              <StandingsGapLadder
+                entries={rankingsQuery.data?.standings ?? []}
+                language={language}
+              />
+            ) : (
+              <StandingsTable
+                entries={standings}
+                compact={preferences.compactTables}
+                showPlayoffCutline
+              />
+            )}
 
             <Card className="h-fit">
               <CardHeader className="pb-3">

@@ -2,6 +2,7 @@ import type { TacticalPlan } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CircleDot,
+  Layers,
   LayoutGrid,
   Lock,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
 import { useState } from 'react';
 
 import { HalfCourtLineup } from '@/components/lineup/HalfCourtLineup';
+import { LineupDepthLanes } from '@/components/visuals/LineupDepthLanes';
 import {
   AvailabilityBadge,
   PlayerAvatar,
@@ -102,11 +104,14 @@ const TACTICAL_PLANS: readonly {
   },
 ];
 
-function readInitialViewMode(): 'court' | 'cards' {
+function readInitialViewMode(): 'court' | 'depth' | 'cards' {
   if (typeof window === 'undefined') return 'court';
   try {
     const saved = window.localStorage.getItem(LINEUP_VIEW_STORAGE_KEY);
-    return saved === 'cards' ? 'cards' : 'court';
+    if (saved === 'cards' || saved === 'depth' || saved === 'court') {
+      return saved;
+    }
+    return 'court';
   } catch {
     return 'court';
   }
@@ -121,14 +126,14 @@ export function LineupPage() {
   const isEs = language === 'es';
   const leagueId = activeLeague?.id ?? null;
 
-  const [viewMode, setViewMode] = useState<'court' | 'cards'>(readInitialViewMode);
+  const [viewMode, setViewMode] = useState<'court' | 'depth' | 'cards'>(readInitialViewMode);
   const [draftState, setDraftState] = useState<{
     readonly leagueId: string;
     readonly map: Record<Position, string>;
     readonly backups: Record<Position, string | null>;
   } | null>(null);
 
-  const changeViewMode = (mode: 'court' | 'cards') => {
+  const changeViewMode = (mode: 'court' | 'depth' | 'cards') => {
     setViewMode(mode);
     try {
       window.localStorage.setItem(LINEUP_VIEW_STORAGE_KEY, mode);
@@ -338,7 +343,7 @@ export function LineupPage() {
                   changeViewMode('court');
                 }}
                 className={cn(
-                  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs font-semibold transition-colors',
+                  'inline-flex h-8 cursor-pointer items-center gap-1 rounded px-2 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-2.5',
                   viewMode === 'court'
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
@@ -349,13 +354,30 @@ export function LineupPage() {
               </button>
               <button
                 type="button"
+                data-testid="lineup-view-depth"
+                aria-pressed={viewMode === 'depth'}
+                onClick={() => {
+                  changeViewMode('depth');
+                }}
+                className={cn(
+                  'inline-flex h-8 cursor-pointer items-center gap-1 rounded px-2 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-2.5',
+                  viewMode === 'depth'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>{isEs ? 'Profundidad' : 'Depth'}</span>
+              </button>
+              <button
+                type="button"
                 data-testid="lineup-view-cards"
                 aria-pressed={viewMode === 'cards'}
                 onClick={() => {
                   changeViewMode('cards');
                 }}
                 className={cn(
-                  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs font-semibold transition-colors',
+                  'inline-flex h-8 cursor-pointer items-center gap-1 rounded px-2 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-2.5',
                   viewMode === 'cards'
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
@@ -514,6 +536,32 @@ export function LineupPage() {
               backups={backups}
               isLocked={isLocked}
               tacticalPlanLabel={isEs ? activePlanMeta.labelEs : activePlanMeta.labelEn}
+              onSelectStarter={(pos, playerId) => {
+                if (!leagueId) return;
+                setDraftState({
+                  leagueId,
+                  map: { ...starters, [pos]: playerId },
+                  backups: {
+                    ...backups,
+                    [pos]: backups[pos] === playerId ? null : backups[pos],
+                  },
+                });
+              }}
+              onSelectBackup={(pos, playerId) => {
+                if (!leagueId) return;
+                setDraftState({
+                  leagueId,
+                  map: starters,
+                  backups: { ...backups, [pos]: playerId },
+                });
+              }}
+            />
+          ) : viewMode === 'depth' ? (
+            <LineupDepthLanes
+              roster={roster}
+              starters={starters}
+              backups={backups}
+              isLocked={isLocked}
               onSelectStarter={(pos, playerId) => {
                 if (!leagueId) return;
                 setDraftState({

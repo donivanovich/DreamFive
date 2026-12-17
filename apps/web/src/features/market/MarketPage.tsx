@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeftRight, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, BarChart2, List, TrendingUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { MarketMoversCard } from '@/components/market/MarketMoversCard';
@@ -15,6 +15,9 @@ import { SortableHeaderCell } from '@/components/shared/SortableTable';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { MarketMovementsChart } from '@/components/visuals/MarketMovementsChart';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions } from '@/lib/formatters';
@@ -33,6 +36,12 @@ export function MarketPage() {
   const leagueId = activeLeague?.id ?? null;
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [movementSort, setMovementSort] = useState<SortState<MovementSortKey> | null>(null);
+  const [movementsView, setMovementsView] = usePersistedViewMode(
+    'dreamfive.marketMovementsView',
+    'visual',
+    ['visual', 'table'] as const,
+  );
+  const isEs = language === 'es';
 
   const marketQuery = useQuery({
     queryKey: ['league', leagueId, 'market'],
@@ -123,11 +132,38 @@ export function MarketPage() {
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>{t.marketPage.movementsTitle}</CardTitle>
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <CardTitle>{t.marketPage.movementsTitle}</CardTitle>
+                <ViewModeToggle
+                  value={movementsView}
+                  onChange={setMovementsView}
+                  ariaLabel={isEs ? 'Vista de movimientos' : 'Movements view'}
+                  options={[
+                    {
+                      value: 'visual',
+                      label: isEs ? 'Gráfica' : 'Chart',
+                      icon: BarChart2,
+                    },
+                    {
+                      value: 'table',
+                      label: isEs ? 'Tabla' : 'Table',
+                      icon: List,
+                    },
+                  ]}
+                />
+              </div>
             </CardHeader>
             <CardContent>
               {sortedMovements.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t.marketPage.noMovements}</p>
+              ) : movementsView === 'visual' ? (
+                <MarketMovementsChart
+                  movements={sortedMovements}
+                  language={language}
+                  onSelectPlayer={(playerId) => {
+                    setSelectedPlayerId(playerId);
+                  }}
+                />
               ) : (
                 <div className="dreamfive-table-scroll rounded-lg border border-border bg-surface-deep/75">
                   <table className="w-full min-w-[640px] border-collapse text-left text-xs">

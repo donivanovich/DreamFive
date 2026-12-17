@@ -5,7 +5,9 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CalendarClock,
+  LayoutGrid,
   Shield,
+  TrendingUp,
   Trophy,
   UserCheck,
 } from 'lucide-react';
@@ -25,6 +27,9 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { usePlayerContextMenu } from '@/components/players/player-context';
+import { SparklineCard } from '@/components/visuals/SparklineCard';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatExactCreditsFromMillions, formatMillions, formatStatNumber } from '@/lib/formatters';
@@ -45,6 +50,11 @@ export function DashboardPage() {
   const { getTriggerProps } = usePlayerContextMenu();
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [showAllTradesModal, setShowAllTradesModal] = useState(false);
+  const [viewMode, setViewMode] = usePersistedViewMode('dreamfive.dashboardViewMode', 'visual', [
+    'visual',
+    'classic',
+  ] as const);
+  const isEs = language === 'es';
 
   const leagueId = activeLeague?.id ?? null;
   const userTeamId = activeLeague?.userTeamId ?? null;
@@ -231,6 +241,23 @@ export function DashboardPage() {
         })}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <ViewModeToggle
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel={isEs ? 'Vista del panel' : 'Dashboard view'}
+              options={[
+                {
+                  value: 'visual',
+                  label: isEs ? 'Visual' : 'Visual',
+                  icon: TrendingUp,
+                },
+                {
+                  value: 'classic',
+                  label: isEs ? 'Clásica' : 'Classic',
+                  icon: LayoutGrid,
+                },
+              ]}
+            />
             <Badge variant={lineupQuery.data?.isLocked ? 'warning' : 'success'}>
               {lineupQuery.data?.isLocked
                 ? f(t.dashboard.lineupLocked, { round: lineupQuery.data.roundNumber })
@@ -361,6 +388,14 @@ export function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {viewMode === 'visual' ? (
+            <SparklineCard
+              points={rankingsQuery.data?.recentUserScores ?? []}
+              avgFp={activeLeague.userAvgFp}
+              language={language}
+            />
+          ) : null}
 
           <div className="grid gap-4 sm:gap-6 xl:grid-cols-[1.35fr_1fr]">
             <Card>

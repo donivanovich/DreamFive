@@ -13,7 +13,9 @@ import {
   Award,
   Check,
   CheckCheck,
+  Clock,
   Crown,
+  List,
   MailOpen,
   RefreshCw,
   ShieldAlert,
@@ -29,6 +31,8 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/toast-context';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions, formatStatNumber } from '@/lib/formatters';
@@ -326,6 +330,11 @@ export function MailPage() {
 
   const [group, setGroup] = useState<MailFilterGroup>('ALL');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [mailView, setMailView] = usePersistedViewMode<'timeline' | 'list'>(
+    'dreamfive.mailViewMode',
+    'timeline',
+    ['timeline', 'list'],
+  );
 
   const mailQuery = useQuery({
     queryKey: ['league', leagueId, 'mail'],
@@ -467,21 +476,42 @@ export function MailPage() {
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setUnreadOnly((prev) => !prev);
-          }}
-          className={cn(
-            'flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors',
-            unreadOnly
-              ? 'border-primary/40 bg-primary/15 text-primary'
-              : 'border-border bg-surface-deep text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <MailOpen className="h-3.5 w-3.5" />
-          {t.mailPage.unreadOnlyBtn}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewModeToggle
+            ariaLabel={language === 'es' ? 'Vista del correo' : 'Mail view mode'}
+            value={mailView}
+            onChange={setMailView}
+            options={[
+              {
+                value: 'timeline',
+                label: language === 'es' ? 'Cronología' : 'Timeline',
+                icon: Clock,
+                testId: 'mail-view-timeline',
+              },
+              {
+                value: 'list',
+                label: language === 'es' ? 'Bandeja' : 'Inbox',
+                icon: List,
+                testId: 'mail-view-list',
+              },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setUnreadOnly((prev) => !prev);
+            }}
+            className={cn(
+              'flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors',
+              unreadOnly
+                ? 'border-primary/40 bg-primary/15 text-primary'
+                : 'border-border bg-surface-deep text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <MailOpen className="h-3.5 w-3.5" />
+            {t.mailPage.unreadOnlyBtn}
+          </button>
+        </div>
       </div>
 
       {mailQuery.isError ? (
@@ -495,6 +525,117 @@ export function MailPage() {
         <LoadingSkeletonCard />
       ) : filteredItems.length === 0 ? (
         <EmptyState title={t.mailPage.emptyTitle} description={t.mailPage.emptyDesc} />
+      ) : mailView === 'timeline' ? (
+        <div
+          data-testid="mail-timeline-view"
+          className="relative space-y-3 pl-7 before:absolute before:top-3 before:bottom-3 before:left-3 before:w-0.5 before:bg-border/80 sm:pl-9 sm:before:left-4"
+        >
+          {filteredItems.map((mail) => {
+            const style = getCategoryStyle(mail.category);
+            const Icon = style.icon;
+            const localized = localizeMailContent(mail, language);
+            const dateStr = new Date(mail.createdAt).toLocaleString(locale, {
+              month: 'short',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            const nodeTone =
+              style.variant === 'danger'
+                ? 'border-destructive/60 bg-destructive/15 text-destructive'
+                : style.variant === 'warning'
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-400'
+                  : style.variant === 'success'
+                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-400'
+                    : style.variant === 'info'
+                      ? 'border-sky-500/60 bg-sky-500/15 text-sky-400'
+                      : 'border-primary/50 bg-primary/15 text-primary';
+
+            return (
+              <div key={mail.id} className="relative">
+                <div
+                  className={cn(
+                    'absolute top-3.5 -left-7 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm sm:-left-9 sm:h-8 sm:w-8',
+                    mail.isRead ? 'border-border bg-card text-muted-foreground' : nodeTone,
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </div>
+
+                <div
+                  className={cn(
+                    'rounded-lg border bg-card p-3 transition-colors sm:p-4',
+                    mail.isRead
+                      ? 'border-border/80 opacity-90'
+                      : 'border-primary/40 bg-primary/[0.04]',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!mail.isRead ? (
+                        <span aria-label="Unread" className="h-2 w-2 rounded-full bg-primary" />
+                      ) : null}
+                      <Badge variant={style.variant}>{categoryLabels[mail.category]}</Badge>
+                      {mail.roundNumber !== null ? (
+                        <Badge variant="outline">
+                          {formatMsg(t.mailPage.roundTag, { round: mail.roundNumber })}
+                        </Badge>
+                      ) : mail.category === 'RETIREMENT_REPLACEMENT' ||
+                        mail.category === 'SEASON_SUMMARY' ? (
+                        <Badge variant="outline">{t.mailPage.preseasonTag}</Badge>
+                      ) : null}
+                    </div>
+                    <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                      {dateStr}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-1.5 text-sm font-semibold text-foreground">
+                    {localized.subject}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                    {localized.body}
+                  </p>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+                    <Link
+                      to={style.linkTo}
+                      className="inline-flex h-7 items-center rounded-md border border-border bg-surface-deep px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                    >
+                      {linkLabelForTarget(style.linkTo)}
+                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      {!mail.isRead ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={markReadMutation.isPending}
+                          onClick={() => {
+                            markReadMutation.mutate(mail.id);
+                          }}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {t.mailPage.markReadBtn}
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t.mailPage.deleteBtn}
+                        disabled={deleteMutation.isPending}
+                        onClick={() => {
+                          deleteMutation.mutate(mail.id);
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div className="space-y-2.5">
           {filteredItems.map((mail) => {

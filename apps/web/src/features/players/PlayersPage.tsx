@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { BarChart3, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { BarChart3, ChevronLeft, ChevronRight, List, ScatterChart, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { PlayerDetailModal } from '@/components/players/PlayerDetailModal';
@@ -10,6 +10,9 @@ import { ErrorFallbackCard, LoadingSkeletonCard } from '@/components/shared/Load
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { PlayersScatterPlot } from '@/components/visuals/PlayersScatterPlot';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import type { SortState } from '@/lib/table-sort';
@@ -38,8 +41,13 @@ const STATUSES: readonly ('ALL' | AvailabilityStatus)[] = [
 
 export function PlayersPage() {
   const { activeLeague, preferences } = useDreamFiveState();
-  const { t, f } = useI18n();
+  const { language, t, f } = useI18n();
+  const isEs = language === 'es';
   const leagueId = activeLeague?.id ?? null;
+  const [viewMode, setViewMode] = usePersistedViewMode('dreamfive.playersViewMode', 'table', [
+    'visual',
+    'table',
+  ] as const);
   const location = useLocation();
   const urlSearch = useMemo(
     () => new URLSearchParams(location.searchStr).get('search') ?? '',
@@ -126,13 +134,34 @@ export function PlayersPage() {
   }
 
   const total = playersQuery.data?.total ?? 0;
-  const players = (playersQuery.data?.items ?? []).map(mapPlayerDtoToUi);
+  const rawItems = playersQuery.data?.items ?? [];
+  const players = rawItems.map(mapPlayerDtoToUi);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={t.playersPage.title}
         description={f(t.playersPage.description, { leagueName: activeLeague.name })}
+        actions={
+          <ViewModeToggle
+            value={viewMode}
+            onChange={setViewMode}
+            ariaLabel={isEs ? 'Vista de jugadores' : 'Players view'}
+            options={[
+              {
+                value: 'visual',
+                label: isEs ? 'Mapa visual' : 'Value Map',
+                shortLabel: isEs ? 'Mapa' : 'Map',
+                icon: ScatterChart,
+              },
+              {
+                value: 'table',
+                label: isEs ? 'Tabla' : 'Table',
+                icon: List,
+              },
+            ]}
+          />
+        }
       />
 
       <div className="rounded-lg border border-border bg-card p-3.5 sm:p-5">
@@ -326,20 +355,38 @@ export function PlayersPage() {
         />
       ) : (
         <>
-          <PlayerTable
-            players={players}
-            compact={preferences.compactTables}
-            showTeam
-            showDelta
-            sort={tableSort}
-            onSortChange={(next) => {
-              setTableSort(next);
-              setOffset(0);
-            }}
-            onSelectPlayer={(player) => {
-              setSelectedPlayerId(player.id);
-            }}
-          />
+          {viewMode === 'visual' ? (
+            <PlayersScatterPlot
+              players={rawItems.map((p) => ({
+                id: p.id,
+                name: p.name,
+                position: p.position,
+                teamAbbr: p.teamCode,
+                priceMillions: p.priceMillions,
+                seasonFantasyPoints: p.seasonFantasyPoints,
+                overallRating: p.overallRating,
+              }))}
+              language={language}
+              onSelectPlayer={(playerId) => {
+                setSelectedPlayerId(playerId);
+              }}
+            />
+          ) : (
+            <PlayerTable
+              players={players}
+              compact={preferences.compactTables}
+              showTeam
+              showDelta
+              sort={tableSort}
+              onSortChange={(next) => {
+                setTableSort(next);
+                setOffset(0);
+              }}
+              onSelectPlayer={(player) => {
+                setSelectedPlayerId(player.id);
+              }}
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>

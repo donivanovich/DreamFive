@@ -1,6 +1,6 @@
 import { localizeDisqualificationReason } from '@dreamfive/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Filter } from 'lucide-react';
+import { Activity, BarChart2, Filter, List } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { MatchCard } from '@/components/matches/MatchCard';
@@ -15,6 +15,9 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/toast-context';
+import { MatchVisualBreakdown } from '@/components/visuals/MatchVisualBreakdown';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatExactCreditsFromMillions, formatStatNumber } from '@/lib/formatters';
@@ -52,6 +55,11 @@ export function MatchesPage() {
   const [onlyMyTeam, setOnlyMyTeam] = useState(false);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [boxSort, setBoxSort] = useState<SortState<BoxScoreSortKey> | null>(null);
+  const [detailViewMode, setDetailViewMode] = usePersistedViewMode(
+    'dreamfive.matchDetailViewMode',
+    'visual',
+    ['visual', 'table'] as const,
+  );
   const detailErrorRef = useRef<string | null>(null);
   const isEs = language === 'es';
 
@@ -370,244 +378,274 @@ export function MatchesPage() {
                   </Card>
                 ) : (
                   <>
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">{t.matchesPage.boxScoreTitle}</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="dreamfive-table-scroll rounded-lg border border-border/70 bg-surface-deep/70">
-                          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
-                            <thead>
-                              <tr className="border-b border-border bg-surface-elevated/90 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                                <SortableHeaderCell
-                                  columnKey="playerName"
-                                  label={t.matchesPage.playerCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  className="sticky left-0 z-10 bg-surface-elevated px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="teamCode"
-                                  label={t.matchesPage.teamCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="position"
-                                  label={t.matchesPage.posCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="minutes"
-                                  label="MIN"
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="pts"
-                                  label={t.playerUi.ptsCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="reb"
-                                  label={t.playerUi.rebCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="ast"
-                                  label={t.playerUi.astCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="td"
-                                  label={t.playerUi.tdCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="tov"
-                                  label={t.playerUi.tovCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="pf"
-                                  label={t.playerUi.pfCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="tf"
-                                  label={t.playerUi.tfCol}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="ft1"
-                                  label={t.playerUi.ft1Col}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="ft2"
-                                  label={t.playerUi.ft2Col}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                                <SortableHeaderCell
-                                  columnKey="fantasyPoints"
-                                  label={t.common.dp}
-                                  sort={boxSort}
-                                  onSort={(key) => {
-                                    setBoxSort((prev) => cycleThreeStateSort(prev, key));
-                                  }}
-                                  align="right"
-                                  className="px-2 py-2"
-                                />
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/60">
-                              {sortedBoxScore.map((ps) => {
-                                const dqLabel = ps.disqualificationReason
-                                  ? localizeDisqualificationReason(
-                                      ps.disqualificationReason,
-                                      language,
-                                    )
-                                  : t.matchesPage.ejectedShort;
-                                return (
-                                  <tr
-                                    key={ps.playerInstanceId}
-                                    {...getTriggerProps({
-                                      id: ps.playerInstanceId,
-                                      name: ps.playerName,
-                                      position: ps.position,
-                                      teamId: ps.leagueTeamId,
-                                      teamCode: ps.teamCode,
-                                    })}
-                                    onClick={() => {
-                                      inspectPlayer(ps.playerInstanceId);
+                    <div className="flex justify-end">
+                      <ViewModeToggle
+                        value={detailViewMode}
+                        onChange={setDetailViewMode}
+                        ariaLabel={isEs ? 'Vista del partido' : 'Match detail view'}
+                        options={[
+                          { value: 'visual', label: isEs ? 'Visual' : 'Visual', icon: BarChart2 },
+                          {
+                            value: 'table',
+                            label: isEs ? 'Box-score' : 'Box-score',
+                            icon: List,
+                          },
+                        ]}
+                      />
+                    </div>
+                    {detailViewMode === 'visual' ? (
+                      <MatchVisualBreakdown
+                        detail={detail}
+                        homeFirst={homeFirst}
+                        language={language}
+                        onInspectPlayer={inspectPlayer}
+                      />
+                    ) : (
+                      <Card>
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-sm">{t.matchesPage.boxScoreTitle}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="dreamfive-table-scroll rounded-lg border border-border/70 bg-surface-deep/70">
+                            <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border bg-surface-elevated/90 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                  <SortableHeaderCell
+                                    columnKey="playerName"
+                                    label={t.matchesPage.playerCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
                                     }}
-                                    className="cursor-pointer transition-colors hover:bg-secondary/50"
-                                  >
-                                    <td className="sticky left-0 z-10 bg-surface-deep px-2 py-1.5">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium text-foreground">
-                                          {ps.playerName}
-                                        </span>
-                                        {ps.wasStarter ? (
-                                          <Badge variant="primary">
-                                            {t.matchesPage.starterShort}
-                                          </Badge>
-                                        ) : null}
-                                        {ps.injured ? (
-                                          <Badge variant="danger">
-                                            {t.matchesPage.injuredShort}
-                                          </Badge>
-                                        ) : null}
-                                        {ps.ejected || ps.disqualified ? (
-                                          <Badge variant="warning">{dqLabel}</Badge>
-                                        ) : null}
-                                      </div>
-                                    </td>
-                                    <td className="px-2 py-1.5 font-bold text-muted-foreground">
-                                      {ps.teamCode}
-                                    </td>
-                                    <td className="px-2 py-1.5">
-                                      <PositionBadge position={ps.position} />
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
-                                      {ps.minutes}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.pts}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.reb}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.ast}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">{ps.td}</td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.tov}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">{ps.pf}</td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">{ps.tf}</td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.ft1}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right tabular-nums">
-                                      {ps.ft2}
-                                    </td>
-                                    <td
-                                      className={`px-2 py-1.5 text-right font-display font-bold tabular-nums ${
-                                        ps.fantasyPoints < 0
-                                          ? 'text-[var(--tone-danger)]'
-                                          : 'text-primary'
-                                      }`}
+                                    className="sticky left-0 z-10 bg-surface-elevated px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="teamCode"
+                                    label={t.matchesPage.teamCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="position"
+                                    label={t.matchesPage.posCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="minutes"
+                                    label="MIN"
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="pts"
+                                    label={t.playerUi.ptsCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="reb"
+                                    label={t.playerUi.rebCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="ast"
+                                    label={t.playerUi.astCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="td"
+                                    label={t.playerUi.tdCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="tov"
+                                    label={t.playerUi.tovCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="pf"
+                                    label={t.playerUi.pfCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="tf"
+                                    label={t.playerUi.tfCol}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="ft1"
+                                    label={t.playerUi.ft1Col}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="ft2"
+                                    label={t.playerUi.ft2Col}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                  <SortableHeaderCell
+                                    columnKey="fantasyPoints"
+                                    label={t.common.dp}
+                                    sort={boxSort}
+                                    onSort={(key) => {
+                                      setBoxSort((prev) => cycleThreeStateSort(prev, key));
+                                    }}
+                                    align="right"
+                                    className="px-2 py-2"
+                                  />
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border/60">
+                                {sortedBoxScore.map((ps) => {
+                                  const dqLabel = ps.disqualificationReason
+                                    ? localizeDisqualificationReason(
+                                        ps.disqualificationReason,
+                                        language,
+                                      )
+                                    : t.matchesPage.ejectedShort;
+                                  return (
+                                    <tr
+                                      key={ps.playerInstanceId}
+                                      {...getTriggerProps({
+                                        id: ps.playerInstanceId,
+                                        name: ps.playerName,
+                                        position: ps.position,
+                                        teamId: ps.leagueTeamId,
+                                        teamCode: ps.teamCode,
+                                      })}
+                                      onClick={() => {
+                                        inspectPlayer(ps.playerInstanceId);
+                                      }}
+                                      className="cursor-pointer transition-colors hover:bg-secondary/50"
                                     >
-                                      {formatStatNumber(ps.fantasyPoints)}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </CardContent>
-                    </Card>
+                                      <td className="sticky left-0 z-10 bg-surface-deep px-2 py-1.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="font-medium text-foreground">
+                                            {ps.playerName}
+                                          </span>
+                                          {ps.wasStarter ? (
+                                            <Badge variant="primary">
+                                              {t.matchesPage.starterShort}
+                                            </Badge>
+                                          ) : null}
+                                          {ps.injured ? (
+                                            <Badge variant="danger">
+                                              {t.matchesPage.injuredShort}
+                                            </Badge>
+                                          ) : null}
+                                          {ps.ejected || ps.disqualified ? (
+                                            <Badge variant="warning">{dqLabel}</Badge>
+                                          ) : null}
+                                        </div>
+                                      </td>
+                                      <td className="px-2 py-1.5 font-bold text-muted-foreground">
+                                        {ps.teamCode}
+                                      </td>
+                                      <td className="px-2 py-1.5">
+                                        <PositionBadge position={ps.position} />
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
+                                        {ps.minutes}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.pts}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.reb}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.ast}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.td}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.tov}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.pf}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.tf}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.ft1}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-right tabular-nums">
+                                        {ps.ft2}
+                                      </td>
+                                      <td
+                                        className={`px-2 py-1.5 text-right font-display font-bold tabular-nums ${
+                                          ps.fantasyPoints < 0
+                                            ? 'text-[var(--tone-danger)]'
+                                            : 'text-primary'
+                                        }`}
+                                      >
+                                        {formatStatNumber(ps.fantasyPoints)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )}
 
                     {detailQuery.data.events.length > 0 ? (
                       <Card>

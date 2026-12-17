@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { ArrowLeftRight, CheckCircle2, Send, UserPlus, X } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, LayoutGrid, Scale, Send, UserPlus, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -21,6 +21,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ModalDialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/toast-context';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatExactCreditsFromMillions, formatMillions } from '@/lib/formatters';
@@ -73,6 +75,11 @@ export function TransfersPage() {
   const [faSort, setFaSort] = useState<'ovr' | 'price' | 'age'>('ovr');
   const [signingFa, setSigningFa] = useState<FreeAgentDto | null>(null);
   const [dropPlayerId, setDropPlayerId] = useState<string>('');
+  const [offersView, setOffersView] = usePersistedViewMode(
+    'dreamfive.transfersOffersView',
+    'visual',
+    ['visual', 'classic'] as const,
+  );
   const isEs = language === 'es';
 
   if (location.searchStr !== prevSearchStr) {
@@ -1142,7 +1149,22 @@ export function TransfersPage() {
               }
             />
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <ViewModeToggle
+                  value={offersView}
+                  onChange={setOffersView}
+                  ariaLabel={isEs ? 'Vista de ofertas' : 'Offers view'}
+                  options={[
+                    {
+                      value: 'visual',
+                      label: isEs ? 'Balanza visual' : 'Visual Scale',
+                      icon: Scale,
+                    },
+                    { value: 'classic', label: isEs ? 'Clásica' : 'Classic', icon: LayoutGrid },
+                  ]}
+                />
+              </div>
               {highlightedResolvedOffer ? (
                 <div
                   id={`trade-offer-${highlightedResolvedOffer.id}`}
@@ -1151,6 +1173,7 @@ export function TransfersPage() {
                   <TradeOfferCard
                     offer={highlightedResolvedOffer}
                     resolvedStatus={highlightedResolvedOffer.status}
+                    showVisualScale={offersView === 'visual'}
                   />
                 </div>
               ) : null}
@@ -1176,6 +1199,7 @@ export function TransfersPage() {
                         <TradeOfferCard
                           offer={offer}
                           resolvedStatus={offer.status}
+                          showVisualScale={offersView === 'visual'}
                           busy={acceptMutation.isPending || rejectMutation.isPending}
                           onAccept={() => {
                             acceptMutation.mutate({
@@ -1235,6 +1259,7 @@ export function TransfersPage() {
                         <TradeOfferCard
                           offer={offer}
                           resolvedStatus={offer.status}
+                          showVisualScale={offersView === 'visual'}
                           busy={cancelMutation.isPending}
                           onWithdraw={() => {
                             cancelMutation.mutate(offer.id);

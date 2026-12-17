@@ -5,8 +5,12 @@ import {
   Award,
   BarChart3,
   Crown,
+  GitBranch,
   GitCompareArrows,
   HeartPulse,
+  Hexagon,
+  LayoutGrid,
+  List,
   Shield,
   Trophy,
 } from 'lucide-react';
@@ -18,6 +22,10 @@ import { ErrorFallbackCard, LoadingSkeletonCard } from '@/components/shared/Load
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { AttributeRadarChart } from '@/components/visuals/AttributeRadarChart';
+import { PlayoffBracketTree } from '@/components/visuals/PlayoffBracketTree';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
+import { ViewModeToggle } from '@/components/visuals/ViewModeToggle';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions } from '@/lib/formatters';
@@ -92,6 +100,16 @@ export function AnalyticsPage() {
   const [compareLeftId, setCompareLeftId] = useState<string>('');
   const [compareRightId, setCompareRightId] = useState<string>('');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [compareView, setCompareView] = usePersistedViewMode<'radar' | 'table'>(
+    'dreamfive.compareViewMode',
+    'radar',
+    ['radar', 'table'],
+  );
+  const [playoffsView, setPlayoffsView] = usePersistedViewMode<'tree' | 'cards'>(
+    'dreamfive.playoffsViewMode',
+    'tree',
+    ['tree', 'cards'],
+  );
 
   const seasonsQuery = useQuery({
     queryKey: ['league', leagueId, 'seasons'],
@@ -316,16 +334,37 @@ export function AnalyticsPage() {
             </div>
 
             <Card>
-              <CardHeader className="flex-col items-start gap-1">
-                <CardTitle className="flex items-center gap-2">
-                  <GitCompareArrows className="h-4 w-4 text-primary" />
-                  {isEs ? 'Comparador 1 vs 1 de jugadores' : '1v1 Player Comparator'}
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {isEs
-                    ? 'Compara atributos, precio y rendimiento de dos jugadores de la liga.'
-                    : 'Compare attributes, price, and production for any two league players.'}
-                </p>
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2">
+                    <GitCompareArrows className="h-4 w-4 text-primary" />
+                    {isEs ? 'Comparador 1 vs 1 de jugadores' : '1v1 Player Comparator'}
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    {isEs
+                      ? 'Compara atributos, precio y rendimiento de dos jugadores de la liga.'
+                      : 'Compare attributes, price, and production for any two league players.'}
+                  </p>
+                </div>
+                <ViewModeToggle
+                  ariaLabel={isEs ? 'Vista del comparador' : 'Comparator view mode'}
+                  value={compareView}
+                  onChange={setCompareView}
+                  options={[
+                    {
+                      value: 'radar',
+                      label: isEs ? 'Radar 1v1' : '1v1 Radar',
+                      icon: Hexagon,
+                      testId: 'compare-view-radar',
+                    },
+                    {
+                      value: 'table',
+                      label: isEs ? 'Tabla' : 'Table',
+                      icon: List,
+                      testId: 'compare-view-table',
+                    },
+                  ]}
+                />
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -388,60 +427,169 @@ export function AnalyticsPage() {
                 </div>
 
                 {leftPlayer && rightPlayer ? (
-                  <div className="space-y-2">
-                    {(
-                      [
-                        ['OVR', leftPlayer.overallRating, rightPlayer.overallRating],
-                        ['DP', leftPlayer.seasonFantasyPoints, rightPlayer.seasonFantasyPoints],
-                        ['PTS', leftPlayer.seasonPtsAvg, rightPlayer.seasonPtsAvg],
-                        ['REB', leftPlayer.seasonRebAvg, rightPlayer.seasonRebAvg],
-                        ['AST', leftPlayer.seasonAstAvg, rightPlayer.seasonAstAvg],
-                        [isEs ? 'Ataque' : 'Offense', leftPlayer.offense, rightPlayer.offense],
-                        [isEs ? 'Defensa' : 'Defense', leftPlayer.defense, rightPlayer.defense],
-                        [
-                          isEs ? 'Visión' : 'Playmaking',
-                          leftPlayer.playmaking,
-                          rightPlayer.playmaking,
-                        ],
-                        [
-                          isEs ? 'Rebote' : 'Rebounding',
-                          leftPlayer.rebounding,
-                          rightPlayer.rebounding,
-                        ],
-                        [
-                          isEs ? 'Físico' : 'Athleticism',
-                          leftPlayer.athleticism,
-                          rightPlayer.athleticism,
-                        ],
-                        ['IQ', leftPlayer.iq, rightPlayer.iq],
-                      ] as const
-                    ).map(([label, a, b]) => (
-                      <div
-                        key={label}
-                        className="grid grid-cols-3 items-center rounded-md border border-border/60 bg-secondary/20 px-3 py-1.5 text-xs"
-                      >
-                        <span
-                          className={cn(
-                            'font-mono tabular-nums',
-                            a > b ? 'font-bold text-primary' : 'text-foreground',
-                          )}
-                        >
-                          {a}
-                        </span>
-                        <span className="text-center font-semibold text-muted-foreground">
-                          {label}
-                        </span>
-                        <span
-                          className={cn(
-                            'text-right font-mono tabular-nums',
-                            b > a ? 'font-bold text-primary' : 'text-foreground',
-                          )}
-                        >
-                          {b}
-                        </span>
+                  compareView === 'radar' ? (
+                    <div className="grid items-center gap-4 md:grid-cols-[minmax(0,300px)_1fr]">
+                      <div className="rounded-lg border border-border/70 bg-surface-deep/40 p-3">
+                        <AttributeRadarChart
+                          language={language}
+                          series={[
+                            {
+                              name: `${leftPlayer.name} (${leftPlayer.teamCode})`,
+                              values: {
+                                offense: leftPlayer.offense,
+                                defense: leftPlayer.defense,
+                                playmaking: leftPlayer.playmaking,
+                                rebounding: leftPlayer.rebounding,
+                                athleticism: leftPlayer.athleticism,
+                                iq: leftPlayer.iq,
+                              },
+                              strokeClass: 'text-primary',
+                              fillClass: 'fill-primary/25',
+                              dotClass: 'fill-primary',
+                            },
+                            {
+                              name: `${rightPlayer.name} (${rightPlayer.teamCode})`,
+                              values: {
+                                offense: rightPlayer.offense,
+                                defense: rightPlayer.defense,
+                                playmaking: rightPlayer.playmaking,
+                                rebounding: rightPlayer.rebounding,
+                                athleticism: rightPlayer.athleticism,
+                                iq: rightPlayer.iq,
+                              },
+                              strokeClass: 'text-sky-400',
+                              fillClass: 'fill-sky-400/20',
+                              dotClass: 'fill-sky-400',
+                            },
+                          ]}
+                        />
                       </div>
-                    ))}
-                  </div>
+
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-primary">
+                            {leftPlayer.name} ({leftPlayer.position} ·{' '}
+                            {formatMillions(leftPlayer.priceMillions)})
+                          </span>
+                          <span className="font-semibold text-sky-400">
+                            {rightPlayer.name} ({rightPlayer.position} ·{' '}
+                            {formatMillions(rightPlayer.priceMillions)})
+                          </span>
+                        </div>
+                        {(
+                          [
+                            ['OVR', leftPlayer.overallRating, rightPlayer.overallRating],
+                            ['DP', leftPlayer.seasonFantasyPoints, rightPlayer.seasonFantasyPoints],
+                            ['PTS', leftPlayer.seasonPtsAvg, rightPlayer.seasonPtsAvg],
+                            ['REB', leftPlayer.seasonRebAvg, rightPlayer.seasonRebAvg],
+                            ['AST', leftPlayer.seasonAstAvg, rightPlayer.seasonAstAvg],
+                            [
+                              isEs ? 'Valor ($M)' : 'Value ($M)',
+                              leftPlayer.priceMillions,
+                              rightPlayer.priceMillions,
+                            ],
+                          ] as const
+                        ).map(([label, a, b]) => {
+                          const total = Math.max(0.01, Math.max(0, a) + Math.max(0, b));
+                          const leftPct = Math.round((Math.max(0, a) / total) * 100);
+                          const rightPct = 100 - leftPct;
+                          return (
+                            <div
+                              key={label}
+                              className="space-y-1 rounded-md border border-border/60 bg-secondary/20 px-3 py-2 text-xs"
+                            >
+                              <div className="grid grid-cols-3 items-center">
+                                <span
+                                  className={cn(
+                                    'font-mono tabular-nums',
+                                    a > b ? 'font-bold text-primary' : 'text-foreground',
+                                  )}
+                                >
+                                  {a}
+                                </span>
+                                <span className="text-center text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                  {label}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'text-right font-mono tabular-nums',
+                                    b > a ? 'font-bold text-sky-400' : 'text-foreground',
+                                  )}
+                                >
+                                  {b}
+                                </span>
+                              </div>
+                              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-deep">
+                                <div
+                                  className="h-full bg-primary transition-all"
+                                  style={{ width: `${String(leftPct)}%` }}
+                                />
+                                <div
+                                  className="h-full bg-sky-400 transition-all"
+                                  style={{ width: `${String(rightPct)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {(
+                        [
+                          ['OVR', leftPlayer.overallRating, rightPlayer.overallRating],
+                          ['DP', leftPlayer.seasonFantasyPoints, rightPlayer.seasonFantasyPoints],
+                          ['PTS', leftPlayer.seasonPtsAvg, rightPlayer.seasonPtsAvg],
+                          ['REB', leftPlayer.seasonRebAvg, rightPlayer.seasonRebAvg],
+                          ['AST', leftPlayer.seasonAstAvg, rightPlayer.seasonAstAvg],
+                          [isEs ? 'Ataque' : 'Offense', leftPlayer.offense, rightPlayer.offense],
+                          [isEs ? 'Defensa' : 'Defense', leftPlayer.defense, rightPlayer.defense],
+                          [
+                            isEs ? 'Visión' : 'Playmaking',
+                            leftPlayer.playmaking,
+                            rightPlayer.playmaking,
+                          ],
+                          [
+                            isEs ? 'Rebote' : 'Rebounding',
+                            leftPlayer.rebounding,
+                            rightPlayer.rebounding,
+                          ],
+                          [
+                            isEs ? 'Físico' : 'Athleticism',
+                            leftPlayer.athleticism,
+                            rightPlayer.athleticism,
+                          ],
+                          ['IQ', leftPlayer.iq, rightPlayer.iq],
+                        ] as const
+                      ).map(([label, a, b]) => (
+                        <div
+                          key={label}
+                          className="grid grid-cols-3 items-center rounded-md border border-border/60 bg-secondary/20 px-3 py-1.5 text-xs"
+                        >
+                          <span
+                            className={cn(
+                              'font-mono tabular-nums',
+                              a > b ? 'font-bold text-primary' : 'text-foreground',
+                            )}
+                          >
+                            {a}
+                          </span>
+                          <span className="text-center font-semibold text-muted-foreground">
+                            {label}
+                          </span>
+                          <span
+                            className={cn(
+                              'text-right font-mono tabular-nums',
+                              b > a ? 'font-bold text-primary' : 'text-foreground',
+                            )}
+                          >
+                            {b}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )
                 ) : null}
               </CardContent>
             </Card>
@@ -574,7 +722,28 @@ export function AnalyticsPage() {
                         : 'Playoffs are disabled in this league ruleset.'}
                   </p>
                 </div>
-                <Badge variant="primary">{playoffs.phase}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ViewModeToggle
+                    ariaLabel={isEs ? 'Vista de Playoffs' : 'Playoffs view mode'}
+                    value={playoffsView}
+                    onChange={setPlayoffsView}
+                    options={[
+                      {
+                        value: 'tree',
+                        label: isEs ? 'Árbol SVG' : 'Bracket Tree',
+                        icon: GitBranch,
+                        testId: 'playoffs-view-tree',
+                      },
+                      {
+                        value: 'cards',
+                        label: isEs ? 'Tarjetas' : 'Cards',
+                        icon: LayoutGrid,
+                        testId: 'playoffs-view-cards',
+                      },
+                    ]}
+                  />
+                  <Badge variant="primary">{playoffs.phase}</Badge>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -598,6 +767,8 @@ export function AnalyticsPage() {
                     ? 'El cuadro de Playoffs se generará automáticamente al terminar la jornada 58.'
                     : 'The Playoff bracket will be seeded automatically once Round 58 completes.'}
                 </p>
+              ) : playoffsView === 'tree' ? (
+                <PlayoffBracketTree playoffs={playoffs} language={language} />
               ) : (
                 <div className="grid gap-6 lg:grid-cols-3">
                   <div className="space-y-3">

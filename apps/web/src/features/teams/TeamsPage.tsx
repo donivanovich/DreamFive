@@ -1,7 +1,7 @@
 import type { TrainingFocus } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { Dumbbell, LayoutGrid, List, Shield } from 'lucide-react';
+import { Dumbbell, LayoutGrid, List, PieChart, Shield } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { TeamLogo } from '@/components/players/PlayerBadges';
@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { useToast } from '@/components/ui/toast-context';
+import { SquadCompositionVisual } from '@/components/visuals/SquadCompositionVisual';
+import { usePersistedViewMode } from '@/components/visuals/use-persisted-view-mode';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
 import { formatMillions, formatStatNumber } from '@/lib/formatters';
@@ -47,7 +49,11 @@ export function TeamsPage() {
   );
   const [prevUrlTeamId, setPrevUrlTeamId] = useState(urlTeamId);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(urlTeamId);
-  const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const [viewMode, setViewMode] = usePersistedViewMode('dreamfive.teamsViewMode', 'table', [
+    'visual',
+    'table',
+    'cards',
+  ] as const);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [trainingOpen, setTrainingOpen] = useState(false);
 
@@ -159,7 +165,17 @@ export function TeamsPage() {
                 </option>
               ))}
             </select>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant={viewMode === 'visual' ? 'primary' : 'outline'}
+                size="sm"
+                aria-label={isEs ? 'Vista visual' : 'Visual view'}
+                onClick={() => {
+                  setViewMode('visual');
+                }}
+              >
+                <PieChart className="h-4 w-4" />
+              </Button>
               <Button
                 variant={viewMode === 'table' ? 'primary' : 'outline'}
                 size="sm"
@@ -399,7 +415,15 @@ export function TeamsPage() {
             </Card>
           ) : null}
 
-          {viewMode === 'table' ? (
+          {viewMode === 'visual' ? (
+            <SquadCompositionVisual
+              roster={rawRoster}
+              language={language}
+              onSelectPlayer={(playerId) => {
+                setSelectedPlayerId(playerId);
+              }}
+            />
+          ) : viewMode === 'table' ? (
             <PlayerTable
               players={uiPlayers}
               compact={preferences.compactTables}
