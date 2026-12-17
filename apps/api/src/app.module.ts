@@ -8,7 +8,7 @@ import { buildLoggerParams } from './config/logger.config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter.js';
 import { HealthModule } from './health/health.module.js';
-import { FEATURE_MODULES } from './modules/index.js';
+import { DevToolsModule, FEATURE_MODULES } from './modules/index.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -22,6 +22,9 @@ import { RedisModule } from './redis/redis.module.js';
 @Module({})
 export class AppModule {
   static forRoot(env: ApiEnv): DynamicModule {
+    const devToolsModules =
+      env.NODE_ENV !== 'production' && env.DEV_TOOLS_ENABLED ? [DevToolsModule] : [];
+
     return {
       module: AppModule,
       imports: [
@@ -33,6 +36,7 @@ export class AppModule {
         RealtimeModule,
         HealthModule,
         ...FEATURE_MODULES,
+        ...devToolsModules,
       ],
       providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
     };

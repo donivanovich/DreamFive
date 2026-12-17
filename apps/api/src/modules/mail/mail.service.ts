@@ -222,13 +222,15 @@ export class MailService {
     readonly resetToken?: string;
     readonly resetUrl?: string;
   }): Promise<void> {
-    const record: CapturedEmailMessage = {
-      ...payload,
-      sentAt: new Date().toISOString(),
-    };
-    this.testOutbox.push(record);
-    if (this.testOutbox.length > 50) {
-      this.testOutbox.shift();
+    if (this.env.NODE_ENV === 'test') {
+      const record: CapturedEmailMessage = {
+        ...payload,
+        sentAt: new Date().toISOString(),
+      };
+      this.testOutbox.push(record);
+      if (this.testOutbox.length > 50) {
+        this.testOutbox.shift();
+      }
     }
 
     if (!this.transporter) {

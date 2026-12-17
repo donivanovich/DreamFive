@@ -67,92 +67,101 @@ async function runSeed(): Promise<void> {
     process.stdout.write('[seed] Verificando catálogo de 30 equipos y 540 jugadores...\n');
     await ensureCatalogSeeded(prisma);
 
-    const userIdByEmail = new Map<string, string>();
-    for (const demo of DEMO_USERS) {
-      const existing = await prisma.user.findUnique({
-        where: { email: demo.email },
-        include: { profile: true },
-      });
+    const isProduction = process.env['NODE_ENV'] === 'production';
+    const allowDemoSeed = process.env['ALLOW_DEMO_SEED'] === 'true';
 
-      if (existing) {
-        if (existing.role !== demo.role || !existing.emailVerifiedAt) {
-          await prisma.user.update({
-            where: { id: existing.id },
-            data: {
-              role: demo.role,
-              emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
-            },
-          });
+    if (isProduction && !allowDemoSeed) {
+      process.stdout.write(
+        '[seed] Entorno de producción detectado: se omite la creación de usuarios y liga demo con credenciales predefinidas.\n',
+      );
+    } else {
+      const userIdByEmail = new Map<string, string>();
+      for (const demo of DEMO_USERS) {
+        const existing = await prisma.user.findUnique({
+          where: { email: demo.email },
+          include: { profile: true },
+        });
+
+        if (existing) {
+          if (existing.role !== demo.role || !existing.emailVerifiedAt) {
+            await prisma.user.update({
+              where: { id: existing.id },
+              data: {
+                role: demo.role,
+                emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
+              },
+            });
+          }
+          userIdByEmail.set(demo.email, existing.id);
+          continue;
         }
-        userIdByEmail.set(demo.email, existing.id);
-        continue;
-      }
 
-      const passwordHash = await hashPassword(demo.password);
-      const created = await prisma.user.create({
-        data: {
-          email: demo.email,
-          emailVerifiedAt: new Date(),
-          passwordHash,
-          role: demo.role,
-          profile: {
-            create: {
-              username: demo.username,
-              tag: demo.tag,
-              initials: demo.initials,
-              preferencesJson: {
-                tradeAlerts: true,
-                injuryAlerts: true,
-                lineupReminder: true,
-                compactTables: false,
-                themeMode: 'dark',
-                accentColor: 'orange',
-                language: 'en',
+        const passwordHash = await hashPassword(demo.password);
+        const created = await prisma.user.create({
+          data: {
+            email: demo.email,
+            emailVerifiedAt: new Date(),
+            passwordHash,
+            role: demo.role,
+            profile: {
+              create: {
+                username: demo.username,
+                tag: demo.tag,
+                initials: demo.initials,
+                preferencesJson: {
+                  tradeAlerts: true,
+                  injuryAlerts: true,
+                  lineupReminder: true,
+                  compactTables: false,
+                  themeMode: 'dark',
+                  accentColor: 'orange',
+                  language: 'en',
+                },
               },
             },
           },
+        });
+        userIdByEmail.set(demo.email, created.id);
+      }
+
+      const ivanId = userIdByEmail.get('ivan.k@dreamfive.local');
+      const mariaId = userIdByEmail.get('maria.s@dreamfive.local');
+      if (!ivanId || !mariaId) {
+        throw new Error('No se pudieron resolver los usuarios demo principales.');
+      }
+
+      const existingDemoLeague = await prisma.league.findFirst({
+        where: {
+          name: 'Liga Mediterránea',
+          presidentUserId: ivanId,
         },
       });
-      userIdByEmail.set(demo.email, created.id);
-    }
 
-    const ivanId = userIdByEmail.get('ivan.k@dreamfive.local');
-    const mariaId = userIdByEmail.get('maria.s@dreamfive.local');
-    if (!ivanId || !mariaId) {
-      throw new Error('No se pudieron resolver los usuarios demo principales.');
-    }
+      if (!existingDemoLeague) {
+        process.stdout.write('[seed] Creando liga demo "Liga Mediterránea" (58 jornadas)...\n');
+        const createdLeague = await instantiateLeague(prisma, {
+          name: 'Liga Mediterránea',
+          presidentUserId: ivanId,
+          marketMode: 'LEAGUE_ISOLATED',
+          simulationSeed: 'dreamfive-demo-liga-mediterranea',
+        });
 
-    const existingDemoLeague = await prisma.league.findFirst({
-      where: {
-        name: 'Liga Mediterránea',
-        presidentUserId: ivanId,
-      },
-    });
+        await prisma.$transaction(async (tx) =>
+          joinLeagueWithRandomTeamInTx(tx, {
+            leagueId: createdLeague.leagueId,
+            userId: mariaId,
+            role: 'MEMBER',
+          }),
+        );
 
-    if (!existingDemoLeague) {
-      process.stdout.write('[seed] Creando liga demo "Liga Mediterránea" (58 jornadas)...\n');
-      const createdLeague = await instantiateLeague(prisma, {
-        name: 'Liga Mediterránea',
-        presidentUserId: ivanId,
-        marketMode: 'LEAGUE_ISOLATED',
-        simulationSeed: 'dreamfive-demo-liga-mediterranea',
-      });
-
-      await prisma.$transaction(async (tx) =>
-        joinLeagueWithRandomTeamInTx(tx, {
+        process.stdout.write(
+          `[seed] Simulando jornada inaugural (Jornada 1) en liga demo ${createdLeague.leagueId}...\n`,
+        );
+        await simulateRoundForLeague(prisma, {
           leagueId: createdLeague.leagueId,
-          userId: mariaId,
-          role: 'MEMBER',
-        }),
-      );
-
-      process.stdout.write(
-        `[seed] Simulando jornada inaugural (Jornada 1) en liga demo ${createdLeague.leagueId}...\n`,
-      );
-      await simulateRoundForLeague(prisma, {
-        leagueId: createdLeague.leagueId,
-        roundNumber: 1,
-      });
+          roundNumber: 1,
+        });
+      }
     }
 
     const upgraded = await recalculateAndUpgradeExistingLeagues(prisma);

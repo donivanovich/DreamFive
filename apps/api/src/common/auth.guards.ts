@@ -173,7 +173,8 @@ export class AdminSimulationGuard implements CanActivate {
     await this.sessionGuard.canActivate(context);
     const req = context.switchToHttp().getRequest<{ authUser?: AuthUserDto }>();
     const email = req.authUser?.email.trim().toLowerCase() ?? '';
-    if (email !== ADMIN_SIMULATION_EMAIL) {
+    const isAdminRole = req.authUser?.role === 'ADMIN';
+    if (!isAdminRole || email !== ADMIN_SIMULATION_EMAIL) {
       throw new ForbiddenException(
         `Solo el administrador autorizado (${ADMIN_SIMULATION_EMAIL}) puede ejecutar simulaciones.`,
       );
@@ -183,7 +184,23 @@ export class AdminSimulationGuard implements CanActivate {
 }
 
 @Injectable()
-export class DevToolsGuard extends AdminSimulationGuard {}
+export class DevToolsGuard extends AdminSimulationGuard {
+  constructor(
+    sessionGuard: SessionAuthGuard,
+    @Inject(API_ENV) private readonly env: ApiEnv,
+  ) {
+    super(sessionGuard);
+  }
+
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (this.env.NODE_ENV === 'production' || !this.env.DEV_TOOLS_ENABLED) {
+      throw new ForbiddenException(
+        'Las herramientas de simulación y desarrollo están deshabilitadas en este entorno.',
+      );
+    }
+    return super.canActivate(context);
+  }
+}
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -195,7 +212,8 @@ export class RateLimitGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedFastifyRequest>();
     const clientIp = request.ip ?? 'unknown';
-    const key = `${this.env.QUEUE_PREFIX}:rl:${clientIp}:${request.url ?? 'route'}`;
+    const normalizedPath = (request.url ?? 'route').split('?')[0] ?? 'route';
+    const key = `${this.env.QUEUE_PREFIX}:rl:${clientIp}:${normalizedPath}`;
 
     try {
       const current = await this.redis.incr(key);

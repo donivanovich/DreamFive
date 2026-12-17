@@ -262,7 +262,10 @@ export class AuthService {
           email: normalizedEmail,
           emailVerifiedAt: null,
           passwordHash,
-          role: normalizedEmail === ADMIN_SIMULATION_EMAIL ? 'ADMIN' : 'USER',
+          role:
+            this.env.NODE_ENV !== 'production' && normalizedEmail === ADMIN_SIMULATION_EMAIL
+              ? 'ADMIN'
+              : 'USER',
           profile: {
             create: {
               username: cleanUsername,

@@ -230,7 +230,7 @@ export function DreamFiveStateProvider({ children }: { readonly children: ReactN
   );
 
   const isSimulationAdmin = useMemo(
-    () => user?.email.trim().toLowerCase() === ADMIN_SIMULATION_EMAIL,
+    () => user?.role === 'ADMIN' && user.email.trim().toLowerCase() === ADMIN_SIMULATION_EMAIL,
     [user],
   );
 

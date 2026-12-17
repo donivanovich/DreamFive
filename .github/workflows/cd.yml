@@ -11,7 +11,7 @@ on:
         description: 'Desplegar automáticamente en la Raspberry Pi 5 por SSH tras publicar en GHCR'
         required: false
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: cd-main
@@ -29,7 +29,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main'
+      ) ||
       (
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
@@ -37,6 +40,7 @@ jobs:
         (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
       )
     permissions:
+      actions: read
       contents: read
       packages: write
     outputs:
@@ -61,6 +65,23 @@ jobs:
             echo "image_prefix=${IMAGE_PREFIX}"
             echo "created_at=${CREATED_AT}"
           } >> "${GITHUB_OUTPUT}"
+
+      - name: Verificar que CI aprobó este commit exacto en main (dispatch manual)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ steps.release_meta.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          SUCCESS_RUNS="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TARGET_SHA}&status=completed" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
+          if [ "${SUCCESS_RUNS}" -lt 1 ]; then
+            echo "ERROR: No existe una ejecución exitosa del workflow CI para ${TARGET_SHA} en main." >&2
+            echo "Ejecuta y valida CI en main antes de lanzar CD manualmente." >&2
+            exit 1
+          fi
+          echo "CI verificado correctamente para ${TARGET_SHA} (${SUCCESS_RUNS} ejecución/es exitosa/s)."
 
       - name: Descargar commit exacto verificado por CI
         uses: actions/checkout@v6
@@ -224,7 +245,7 @@ jobs:
             echo "Despliegue omitido: DEPLOY_ENABLED no es 'true' en el environment 'production' ni a nivel de repositorio."
           fi
 
-      - name: Descargar docker-compose.prod.yml y configuración Nginx del commit verificado
+      - name: Descargar docker-compose.prod.yml, configuración Nginx y script de backup del commit verificado
         if: steps.deploy_gate.outputs.enabled == 'true'
         uses: actions/checkout@v6
         with:
@@ -232,6 +253,7 @@ jobs:
           sparse-checkout: |
             docker-compose.prod.yml
             infrastructure/nginx/default.conf
+            infrastructure/scripts/backup-prod.sh
           sparse-checkout-cone-mode: false
 
       - name: Validar secretos obligatorios de Tailscale y despliegue SSH
@@ -317,7 +339,7 @@ jobs:
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
             docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
 
-      - name: Transferir docker-compose.prod.yml y configuración del gateway Nginx (sin modificar .env)
+      - name: Transferir docker-compose.prod.yml, Nginx y script de backup (sin modificar .env)
         if: steps.deploy_gate.outputs.enabled == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -334,7 +356,7 @@ jobs:
             -o ConnectTimeout=15 \
             -p "${DEPLOY_PORT}" \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            mkdir -p "${DEPLOY_PATH}/infrastructure/nginx"
+            mkdir -p "${DEPLOY_PATH}/infrastructure/nginx" "${DEPLOY_PATH}/infrastructure/scripts"
           scp \
             -i "${RUNNER_TEMP}/.ssh/deploy_key" \
             -o UserKnownHostsFile="${RUNNER_TEMP}/.ssh/known_hosts" \
@@ -353,6 +375,24 @@ jobs:
             -P "${DEPLOY_PORT}" \
             infrastructure/nginx/default.conf \
             "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/infrastructure/nginx/.default.conf.next"
+          scp \
+            -i "${RUNNER_TEMP}/.ssh/deploy_key" \
+            -o UserKnownHostsFile="${RUNNER_TEMP}/.ssh/known_hosts" \
+            -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -P "${DEPLOY_PORT}" \
+            infrastructure/scripts/backup-prod.sh \
+            "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/infrastructure/scripts/backup-prod.sh"
+          ssh \
+            -i "${RUNNER_TEMP}/.ssh/deploy_key" \
+            -o UserKnownHostsFile="${RUNNER_TEMP}/.ssh/known_hosts" \
+            -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -p "${DEPLOY_PORT}" \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            chmod 700 "${DEPLOY_PATH}/infrastructure/scripts/backup-prod.sh"
 
       - name: Desplegar, verificar salud del gateway y contenedores (con rollback automático)
         if: steps.deploy_gate.outputs.enabled == 'true'
@@ -404,8 +444,16 @@ jobs:
           export GHCR_IMAGE_PREFIX="${GHCR_IMAGE_PREFIX}"
           export IMAGE_TAG="${TARGET_TAG}"
 
-          # Validar el nuevo Compose antes de reemplazar el activo
+          # Validar el nuevo Compose y la nueva configuración Nginx antes de reemplazar los activos
           docker compose -f .docker-compose.prod.yml.next config --quiet
+          docker run --rm \
+            -v "${DEPLOY_PATH}/infrastructure/nginx/.default.conf.next:/etc/nginx/conf.d/default.conf:ro" \
+            nginx:1.28.3-alpine nginx -t </dev/null
+
+          NGINX_CHANGED=0
+          if [ ! -f "${NGINX_CONF}" ] || ! cmp -s infrastructure/nginx/.default.conf.next "${NGINX_CONF}"; then
+            NGINX_CHANGED=1
+          fi
 
           if [ -f "${COMPOSE_FILE}" ]; then
             cp "${COMPOSE_FILE}" .docker-compose.prod.yml.bak
@@ -485,18 +533,39 @@ jobs:
           docker compose -f "${COMPOSE_FILE}" up -d --no-recreate postgres redis </dev/null
           wait_containers_healthy postgres redis
 
-          # 3. Ejecutar migraciones antes de actualizar api, worker, web y gateway
+          # 3. Backup lógico previo a migraciones (retiene las 5 copias más recientes; umask 077 evita exposición durante pg_dump)
+          PRE_DEPLOY_DUMP="backups/pre-deploy/dreamfive-pre-${TARGET_TAG}-$(date -u +%Y%m%d-%H%M%S).dump"
+          if ! (
+            umask 077
+            mkdir -p backups/pre-deploy
+            docker compose -f "${COMPOSE_FILE}" exec -T postgres \
+              sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --compress=6' \
+              </dev/null > "${PRE_DEPLOY_DUMP}"
+          ); then
+            echo "Fallo al crear copia de seguridad previa a migraciones (${PRE_DEPLOY_DUMP})." >&2
+            rm -f "${PRE_DEPLOY_DUMP}"
+            restore_configs
+            exit 1
+          fi
+          ls -1t backups/pre-deploy/dreamfive-pre-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f
+
+          # 4. Ejecutar migraciones antes de actualizar api, worker, web y gateway
           #    (-T y </dev/null evitan que `docker compose run` consuma el stdin de `bash -s`)
           if ! docker compose -f "${COMPOSE_FILE}" --profile ops run --rm -T migrate </dev/null; then
             echo "Fallo al aplicar migraciones Prisma para ${TARGET_TAG}. Los servicios activos no fueron reiniciados." >&2
+            echo "Backup previo disponible en: ${DEPLOY_PATH}/${PRE_DEPLOY_DUMP}" >&2
             restore_configs
             exit 1
           fi
 
-          # 4. Actualizar solo los servicios de aplicación y gateway sin interrumpir BD ni Redis
+          # 5. Actualizar solo los servicios de aplicación y gateway sin interrumpir BD ni Redis
           docker compose -f "${COMPOSE_FILE}" up -d --no-deps --remove-orphans api worker web gateway </dev/null
+          if [ "${NGINX_CHANGED}" -eq 1 ]; then
+            # Un bind-mount de archivo único mantiene el inodo antiguo tras `mv`; recrear gateway monta el nuevo inodo.
+            docker compose -f "${COMPOSE_FILE}" up -d --no-deps --force-recreate gateway </dev/null
+          fi
 
-          # 5. Verificación real: estado healthy de gateway, api, worker y web + probes HTTP por el gateway
+          # 6. Verificación real: estado healthy de gateway, api, worker y web + probes HTTP por el gateway
           if wait_containers_healthy api worker web gateway && verify_http_endpoints; then
             printf '%s\n' "${TARGET_TAG}" > .deploy_current_tag
             rm -f .docker-compose.prod.yml.bak infrastructure/nginx/.default.conf.bak
@@ -506,8 +575,9 @@ jobs:
             exit 0
           fi
 
-          # 6. Estrategia de recuperación automática (rollback)
+          # 7. Estrategia de recuperación automática (rollback)
           echo "ERROR: La verificación de salud falló para ${TARGET_TAG}." >&2
+          echo "Backup previo a migraciones conservado en: ${DEPLOY_PATH}/${PRE_DEPLOY_DUMP}" >&2
           docker compose -f "${COMPOSE_FILE}" ps </dev/null >&2 || true
           docker compose -f "${COMPOSE_FILE}" logs --tail=40 gateway api worker web </dev/null >&2 || true
 
@@ -517,10 +587,13 @@ jobs:
             echo "Iniciando rollback automático hacia ${PREV_TAG}..." >&2
             export IMAGE_TAG="${PREV_TAG}"
             docker compose -f "${COMPOSE_FILE}" up -d --no-deps api worker web gateway </dev/null
+            if [ "${NGINX_CHANGED}" -eq 1 ]; then
+              docker compose -f "${COMPOSE_FILE}" up -d --no-deps --force-recreate gateway </dev/null
+            fi
             if wait_containers_healthy api worker web gateway && verify_http_endpoints; then
-              echo "Rollback hacia ${PREV_TAG} completado y verificado." >&2
+              echo "Rollback hacia ${PREV_TAG} completado y verificado. Nota: las migraciones SQL aplicadas no se revierten automáticamente; si fuera necesario restaurar el esquema, usa ${DEPLOY_PATH}/${PRE_DEPLOY_DUMP}." >&2
             else
-              echo "ATENCIÓN: El rollback hacia ${PREV_TAG} requiere revisión manual." >&2
+              echo "ATENCIÓN: El rollback hacia ${PREV_TAG} requiere revisión manual. Backup disponible: ${DEPLOY_PATH}/${PRE_DEPLOY_DUMP}" >&2
             fi
           else
             echo "No existe una versión previa distinta registrada para rollback automático." >&2

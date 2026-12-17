@@ -4,8 +4,8 @@ import { type AdvanceGameClockInput, advanceGameClockSchema } from '@dreamfive/s
 import { z } from 'zod';
 
 import {
-  AdminSimulationGuard,
   CurrentMembership,
+  DevToolsGuard,
   LeagueMemberGuard,
   type LeagueMembershipContext,
 } from '../../common/auth.guards.js';
@@ -22,7 +22,7 @@ const simulateMatchBodySchema = z.object({
 
 @ApiTags('dev-tools')
 @ApiBearerAuth()
-@UseGuards(AdminSimulationGuard, LeagueMemberGuard)
+@UseGuards(DevToolsGuard, LeagueMemberGuard)
 @Controller('dev/leagues/:leagueId')
 export class DevToolsController {
   constructor(private readonly devToolsService: DevToolsService) {}

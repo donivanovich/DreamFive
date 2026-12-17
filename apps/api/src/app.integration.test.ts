@@ -172,7 +172,10 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
   }
 
   beforeAll(async () => {
-    const env = parseApiEnv(process.env);
+    const env = parseApiEnv({
+      ...process.env,
+      DEV_TOOLS_ENABLED: 'true',
+    });
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule.forRoot(env)],
     }).compile();

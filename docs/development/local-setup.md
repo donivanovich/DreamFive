@@ -175,27 +175,26 @@ Los datos persistentes residen exclusivamente en tres volúmenes Docker nombrado
 - `dreamfive_redis-data`: persistencia AOF de BullMQ.
 - `dreamfive_api-uploads`: avatares subidos por los mánagers (`/app/uploads`).
 
-### Backup lógico de PostgreSQL y avatares (en caliente, sin detener servicios)
+### Backup automatizado con verificación de integridad y copia fuera del host
+
+El repositorio incluye el script `infrastructure/scripts/backup-prod.sh`, que realiza el volcado lógico de PostgreSQL (`--format=custom --compress=9`), verifica su integridad con `pg_restore --list`, archiva los avatares, aplica retención local (`BACKUP_RETENTION_DAYS=14`) y soporta copia cifrada fuera del host vía `rclone` (`BACKUP_RCLONE_REMOTE`).
 
 ```bash
-cd /opt/docker/apps/DreamFive
-mkdir -p backups
-BACKUP_TS="$(date +%Y%m%d-%H%M%S)"
-
-# Volcado SQL comprimido de PostgreSQL
-source .env
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --format=custom --compress=9 \
-  > "backups/dreamfive-db-${BACKUP_TS}.dump"
-
-# Copia de avatares subidos
-docker run --rm \
-  -v dreamfive_api-uploads:/source:ro \
-  -v "$(pwd)/backups:/backup" \
-  alpine:3.21 tar -czf "/backup/dreamfive-uploads-${BACKUP_TS}.tar.gz" -C /source .
+# Ejecución puntual en la Raspberry Pi 5
+chmod +x /opt/docker/apps/DreamFive/infrastructure/scripts/backup-prod.sh
+BACKUP_RCLONE_REMOTE="crypt-remote:dreamfive-backups" \
+  /opt/docker/apps/DreamFive/infrastructure/scripts/backup-prod.sh
 ```
 
-### Restauración ante incidentes
+Programa su ejecución diaria en `crontab -e` (03:30 UTC):
+
+```cron
+30 3 * * * BACKUP_RCLONE_REMOTE="crypt-remote:dreamfive-backups" /opt/docker/apps/DreamFive/infrastructure/scripts/backup-prod.sh >> /var/log/dreamfive-backup.log 2>&1
+```
+
+> Además, el workflow de CD crea automáticamente un volcado previo a cada migración Prisma en `backups/pre-deploy/` (conservando los últimos 5). Para migraciones de esquema en producción, sigue el patrón **expand/contract** (cambios retrocompatibles antes de eliminar columnas o tablas) de modo que un rollback de contenedores no quede incompatible con la base de datos.
+
+### Restauración y simulacro periódico ante incidentes
 
 ```bash
 cd /opt/docker/apps/DreamFive
@@ -207,13 +206,13 @@ docker compose -f docker-compose.prod.yml stop gateway web api worker
 # 2. Restaurar volcado en PostgreSQL
 docker compose -f docker-compose.prod.yml exec -T postgres \
   pg_restore -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --clean --if-exists \
-  < backups/dreamfive-db-<TIMESTAMP>.dump
+  < backups/daily/dreamfive-db-<TIMESTAMP>.dump
 
 # 3. Restaurar avatares (si procede)
 docker run --rm \
   -v dreamfive_api-uploads:/target \
-  -v "$(pwd)/backups:/backup:ro" \
-  alpine:3.21 tar -xzf "/backup/dreamfive-uploads-<TIMESTAMP>.tar.gz" -C /target
+  -v "$(pwd)/backups/daily:/backup:ro" \
+  alpine:3.24 tar -xzf "/backup/dreamfive-uploads-<TIMESTAMP>.tar.gz" -C /target
 
 # 4. Levantar de nuevo los servicios
 docker compose -f docker-compose.prod.yml up -d api worker web gateway

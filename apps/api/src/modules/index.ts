@@ -19,7 +19,9 @@ import { UploadsModule } from './uploads/uploads.module.js';
 import { UsersModule } from './users/users.module.js';
 
 /**
- * Módulos de dominio y simulación de la API de DreamFive.
+ * Módulos de dominio de la API de DreamFive.
+ * `DevToolsModule` se registra por separado solo cuando `DEV_TOOLS_ENABLED=true`
+ * fuera de producción.
  */
 export const FEATURE_MODULES: readonly Type[] = [
   MailModule,
@@ -38,5 +40,6 @@ export const FEATURE_MODULES: readonly Type[] = [
   SeasonsModule,
   InvitationsModule,
   LeagueMailModule,
-  DevToolsModule,
 ];
+
+export { DevToolsModule };
