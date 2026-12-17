@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import { ArrowLeftRight, CheckCircle2, Send, UserPlus, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   localizeTransferResponseNote,
@@ -44,12 +44,14 @@ export function TransfersPage() {
   const initialQuery = useMemo(() => {
     const params = new URLSearchParams(location.searchStr);
     return {
+      offerId: params.get('offerId'),
       offerPlayerId: params.get('offerPlayerId'),
       requestPlayerId: params.get('requestPlayerId'),
       targetTeamId: params.get('targetTeamId'),
     };
   }, [location.searchStr]);
   const [prevSearchStr, setPrevSearchStr] = useState(location.searchStr);
+  const highlightedOfferId = initialQuery.offerId;
 
   const [targetTeamId, setTargetTeamId] = useState<string | null>(initialQuery.targetTeamId);
   const [offeredIds, setOfferedIds] = useState<string[]>(
@@ -75,6 +77,9 @@ export function TransfersPage() {
 
   if (location.searchStr !== prevSearchStr) {
     setPrevSearchStr(location.searchStr);
+    if (initialQuery.offerId) {
+      setActiveTab('trades');
+    }
     if (initialQuery.targetTeamId) {
       setTargetTeamId(initialQuery.targetTeamId);
     }
@@ -123,6 +128,7 @@ export function TransfersPage() {
   const invalidateTransferViews = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'transfers'] }),
+      queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'chat'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'free-agents'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'team'] }),
       queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'teams'] }),
@@ -131,6 +137,16 @@ export function TransfersPage() {
       queryClient.invalidateQueries({ queryKey: ['leagues'] }),
     ]);
   };
+
+  useEffect(() => {
+    if (!highlightedOfferId || activeTab !== 'trades' || transfersQuery.isLoading) {
+      return;
+    }
+    const target = document.getElementById(`trade-offer-${highlightedOfferId}`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeTab, highlightedOfferId, transfersQuery.data, transfersQuery.isLoading]);
 
   const signFreeAgentMutation = useMutation({
     mutationFn: ({
@@ -381,6 +397,9 @@ export function TransfersPage() {
   );
   const incoming = offers.filter((o) => o.bucket === 'incoming');
   const outgoing = offers.filter((o) => o.bucket === 'outgoing');
+  const highlightedResolvedOffer = highlightedOfferId
+    ? (offers.find((o) => o.id === highlightedOfferId && o.bucket === 'history') ?? null)
+    : null;
   const auditHistory = transfersQuery.data?.history ?? [];
 
   const togglePlayer = (id: string, list: string[], setter: (next: string[]) => void) => {
@@ -453,8 +472,8 @@ export function TransfersPage() {
                 </CardTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {isEs
-                    ? 'Ficha un jugador libre liberando a 1 jugador de tu plantilla (manteniendo las 5 posiciones cubiertas).'
-                    : 'Sign an available free agent by waiving 1 player from your 18-man roster (keeping all 5 positions covered).'}
+                    ? 'Ficha jugadores libres para reforzar tu plantilla.'
+                    : 'Sign available free agents to strengthen your roster.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -782,9 +801,6 @@ export function TransfersPage() {
                   <ArrowLeftRight className="h-4 w-4 text-primary" />
                   {t.transfersPage.constructorTitle}
                 </CardTitle>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t.transfersPage.constructorRules}
-                </p>
               </div>
               <select
                 aria-label={t.transfersPage.targetSelectAria}
@@ -982,11 +998,12 @@ export function TransfersPage() {
                       setCashOffered(e.target.value);
                     }}
                   />
-                  <p className="text-[11px] text-muted-foreground">
-                    {cashOut > 0
-                      ? `${formatMillions(cashOut)} · ${formatExactCreditsFromMillions(cashOut, locale, t.common.creditsShort)}`
-                      : t.transfersPage.cashIncrementHint}
-                  </p>
+                  {cashOut > 0 ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      {formatMillions(cashOut)} ·{' '}
+                      {formatExactCreditsFromMillions(cashOut, locale, t.common.creditsShort)}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-1">
                   <label
@@ -1006,11 +1023,12 @@ export function TransfersPage() {
                       setCashRequested(e.target.value);
                     }}
                   />
-                  <p className="text-[11px] text-muted-foreground">
-                    {cashIn > 0
-                      ? `${formatMillions(cashIn)} · ${formatExactCreditsFromMillions(cashIn, locale, t.common.creditsShort)}`
-                      : t.transfersPage.cashIncrementHint}
-                  </p>
+                  {cashIn > 0 ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      {formatMillions(cashIn)} ·{' '}
+                      {formatExactCreditsFromMillions(cashIn, locale, t.common.creditsShort)}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="col-span-2 space-y-1 md:col-span-1">
                   <label
@@ -1078,9 +1096,7 @@ export function TransfersPage() {
                         })}
                       </span>
                     </p>
-                  ) : (
-                    <p className="text-muted-foreground">{t.transfersPage.constructorRules}</p>
-                  )}
+                  ) : null}
                 </div>
 
                 <Button
@@ -1126,77 +1142,108 @@ export function TransfersPage() {
               }
             />
           ) : (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="min-w-0 space-y-3">
-                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
-                  {f(t.transfersPage.incomingTitle, { count: incoming.length })}
-                </h2>
-                {incoming.length === 0 ? (
-                  <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-                    {t.transfersPage.noIncoming}
-                  </p>
-                ) : (
-                  incoming.map((offer) => (
-                    <TradeOfferCard
-                      key={offer.id}
-                      offer={offer}
-                      resolvedStatus={offer.status}
-                      busy={acceptMutation.isPending || rejectMutation.isPending}
-                      onAccept={() => {
-                        acceptMutation.mutate({
-                          offerId: offer.id,
-                          counterpartyTeam: offer.counterpartyTeam,
-                        });
-                      }}
-                      onReject={() => {
-                        rejectMutation.mutate(offer.id);
-                      }}
-                      onCounter={() => {
-                        if (offer.counterpartyTeamId) {
-                          setTargetTeamId(offer.counterpartyTeamId);
-                        }
-                        setOfferedIds(offer.offeredPlayers.map((p) => p.id));
-                        setRequestedIds(offer.requestedPlayers.map((p) => p.id));
-                        setCashOffered(
-                          offer.cashOfferedMillions > 0 ? String(offer.cashOfferedMillions) : '',
-                        );
-                        setCashRequested(
-                          offer.cashRequestedMillions > 0
-                            ? String(offer.cashRequestedMillions)
-                            : '',
-                        );
-                        setCounteringOffer({
-                          offerId: offer.id,
-                          counterpartyTeam: offer.counterpartyTeam,
-                        });
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                    />
-                  ))
-                )}
-              </div>
+            <div className="space-y-6">
+              {highlightedResolvedOffer ? (
+                <div
+                  id={`trade-offer-${highlightedResolvedOffer.id}`}
+                  className="rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background"
+                >
+                  <TradeOfferCard
+                    offer={highlightedResolvedOffer}
+                    resolvedStatus={highlightedResolvedOffer.status}
+                  />
+                </div>
+              ) : null}
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div className="min-w-0 space-y-3">
+                  <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
+                    {f(t.transfersPage.incomingTitle, { count: incoming.length })}
+                  </h2>
+                  {incoming.length === 0 ? (
+                    <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+                      {t.transfersPage.noIncoming}
+                    </p>
+                  ) : (
+                    incoming.map((offer) => (
+                      <div
+                        key={offer.id}
+                        id={`trade-offer-${offer.id}`}
+                        className={cn(
+                          highlightedOfferId === offer.id &&
+                            'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background',
+                        )}
+                      >
+                        <TradeOfferCard
+                          offer={offer}
+                          resolvedStatus={offer.status}
+                          busy={acceptMutation.isPending || rejectMutation.isPending}
+                          onAccept={() => {
+                            acceptMutation.mutate({
+                              offerId: offer.id,
+                              counterpartyTeam: offer.counterpartyTeam,
+                            });
+                          }}
+                          onReject={() => {
+                            rejectMutation.mutate(offer.id);
+                          }}
+                          onCounter={() => {
+                            if (offer.counterpartyTeamId) {
+                              setTargetTeamId(offer.counterpartyTeamId);
+                            }
+                            setOfferedIds(offer.offeredPlayers.map((p) => p.id));
+                            setRequestedIds(offer.requestedPlayers.map((p) => p.id));
+                            setCashOffered(
+                              offer.cashOfferedMillions > 0
+                                ? String(offer.cashOfferedMillions)
+                                : '',
+                            );
+                            setCashRequested(
+                              offer.cashRequestedMillions > 0
+                                ? String(offer.cashRequestedMillions)
+                                : '',
+                            );
+                            setCounteringOffer({
+                              offerId: offer.id,
+                              counterpartyTeam: offer.counterpartyTeam,
+                            });
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                        />
+                      </div>
+                    ))
+                  )}
+                </div>
 
-              <div className="min-w-0 space-y-3">
-                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
-                  {f(t.transfersPage.outgoingTitle, { count: outgoing.length })}
-                </h2>
-                {outgoing.length === 0 ? (
-                  <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-                    {t.transfersPage.noOutgoing}
-                  </p>
-                ) : (
-                  outgoing.map((offer) => (
-                    <TradeOfferCard
-                      key={offer.id}
-                      offer={offer}
-                      resolvedStatus={offer.status}
-                      busy={cancelMutation.isPending}
-                      onWithdraw={() => {
-                        cancelMutation.mutate(offer.id);
-                      }}
-                    />
-                  ))
-                )}
+                <div className="min-w-0 space-y-3">
+                  <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
+                    {f(t.transfersPage.outgoingTitle, { count: outgoing.length })}
+                  </h2>
+                  {outgoing.length === 0 ? (
+                    <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+                      {t.transfersPage.noOutgoing}
+                    </p>
+                  ) : (
+                    outgoing.map((offer) => (
+                      <div
+                        key={offer.id}
+                        id={`trade-offer-${offer.id}`}
+                        className={cn(
+                          highlightedOfferId === offer.id &&
+                            'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background',
+                        )}
+                      >
+                        <TradeOfferCard
+                          offer={offer}
+                          resolvedStatus={offer.status}
+                          busy={cancelMutation.isPending}
+                          onWithdraw={() => {
+                            cancelMutation.mutate(offer.id);
+                          }}
+                        />
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             </div>
           )}

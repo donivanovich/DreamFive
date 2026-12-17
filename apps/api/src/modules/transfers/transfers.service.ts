@@ -20,6 +20,8 @@ import {
 import {
   type CounterTransferOfferInput,
   type CreateTransferOfferInput,
+  LEAGUE_CHAT_TRADE_OFFER_PREFIX,
+  LEAGUE_CHAT_TRADE_OFFER_SUFFIX,
   SOCKET_EVENTS,
   type TransferBlockedPlayerDto,
   type TransferOfferDto,
@@ -148,6 +150,39 @@ export class TransfersService {
     };
   }
 
+  private async publishHumanTradeToLeagueChat(params: {
+    readonly leagueId: string;
+    readonly userId: string;
+    readonly offerId: string;
+  }): Promise<void> {
+    const offer = await this.prisma.client.transferOffer.findFirst({
+      where: { id: params.offerId, leagueId: params.leagueId },
+      include: {
+        proposingTeam: { select: { id: true, isCpuControlled: true } },
+        receivingTeam: { select: { id: true, isCpuControlled: true } },
+      },
+    });
+    // Solo ofertas entre jugadores humanos (nunca CPU↔CPU, CPU→jugador ni jugador→CPU)
+    if (!offer || offer.proposingTeam.isCpuControlled || offer.receivingTeam.isCpuControlled) {
+      return;
+    }
+
+    const created = await this.prisma.client.leagueChatMessage.create({
+      data: {
+        leagueId: params.leagueId,
+        userId: params.userId,
+        leagueTeamId: offer.proposingTeam.id,
+        content: `${LEAGUE_CHAT_TRADE_OFFER_PREFIX}${offer.id}${LEAGUE_CHAT_TRADE_OFFER_SUFFIX}`,
+      },
+    });
+
+    this.realtime.emitLeagueEvent({
+      leagueId: params.leagueId,
+      eventType: SOCKET_EVENTS.chatMessage,
+      timestamp: created.createdAt.toISOString(),
+    });
+  }
+
   async createOffer(params: {
     readonly leagueId: string;
     readonly userId: string;
@@ -162,6 +197,12 @@ export class TransfersService {
         requestedPlayerIds: params.input.requestedPlayerIds,
         cashOfferedMillions: params.input.cashOfferedMillions,
         cashRequestedMillions: params.input.cashRequestedMillions,
+      });
+
+      await this.publishHumanTradeToLeagueChat({
+        leagueId: params.leagueId,
+        userId: params.userId,
+        offerId: result.offerId,
       });
 
       this.realtime.emitLeagueEvent({
@@ -200,6 +241,12 @@ export class TransfersService {
         cashOfferedMillions: params.input.cashOfferedMillions,
         cashRequestedMillions: params.input.cashRequestedMillions,
         ...(params.input.note ? { note: params.input.note } : {}),
+      });
+
+      await this.publishHumanTradeToLeagueChat({
+        leagueId: params.leagueId,
+        userId: params.userId,
+        offerId: result.offerId,
       });
 
       this.realtime.emitLeagueEvent({
@@ -315,6 +362,11 @@ export class TransfersService {
         eventType: SOCKET_EVENTS.mailUpdated,
         timestamp: new Date().toISOString(),
       });
+      this.realtime.emitLeagueEvent({
+        leagueId: params.leagueId,
+        eventType: SOCKET_EVENTS.chatMessage,
+        timestamp: new Date().toISOString(),
+      });
       return { offerId: offer.id, status: 'REJECTED' as const };
     }
 
@@ -338,6 +390,11 @@ export class TransfersService {
       this.realtime.emitLeagueEvent({
         leagueId: params.leagueId,
         eventType: SOCKET_EVENTS.mailUpdated,
+        timestamp: new Date().toISOString(),
+      });
+      this.realtime.emitLeagueEvent({
+        leagueId: params.leagueId,
+        eventType: SOCKET_EVENTS.chatMessage,
         timestamp: new Date().toISOString(),
       });
 
@@ -384,6 +441,11 @@ export class TransfersService {
     this.realtime.emitLeagueEvent({
       leagueId: params.leagueId,
       eventType: SOCKET_EVENTS.transferUpdated,
+      timestamp: new Date().toISOString(),
+    });
+    this.realtime.emitLeagueEvent({
+      leagueId: params.leagueId,
+      eventType: SOCKET_EVENTS.chatMessage,
       timestamp: new Date().toISOString(),
     });
 

@@ -28,6 +28,9 @@ export const JOB_NAMES = {
   seasonRollover: 'season-rollover',
 } as const;
 
+export const LEAGUE_CHAT_TRADE_OFFER_PREFIX = '[[TRADE_OFFER:';
+export const LEAGUE_CHAT_TRADE_OFFER_SUFFIX = ']]';
+
 export const SOCKET_EVENTS = {
   joinLeagueRoom: 'league:room.join',
   leaveLeagueRoom: 'league:room.leave',

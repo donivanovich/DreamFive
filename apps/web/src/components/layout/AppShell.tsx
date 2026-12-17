@@ -5,6 +5,7 @@ import {
   BarChart3,
   ChevronDown,
   FlaskConical,
+  Globe,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -99,7 +100,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
     labelEs: 'Liga y Social',
     labelEn: 'League & Social',
     items: [
-      { to: '/leagues', labelKey: 'leagues', icon: Trophy },
+      { to: '/leagues', labelKey: 'leagues', icon: Globe },
       { to: '/rankings', labelKey: 'rankings', icon: Trophy },
       { to: '/analytics', labelKey: 'analytics', icon: BarChart3 },
       { to: '/chat', labelKey: 'chat', icon: MessageSquare },

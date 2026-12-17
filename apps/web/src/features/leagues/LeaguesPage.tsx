@@ -352,9 +352,6 @@ export function LeaguesPage() {
                       tag: inv.invitedTag,
                     })}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {t.leagues.acceptAssignNote}
-                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -601,10 +598,6 @@ export function LeaguesPage() {
                 <Badge variant="outline">
                   {isEs ? 'Entrenos' : 'Training'}:{' '}
                   {activeLeagueDetailQuery.data.rules.maxTrainingSlots}
-                </Badge>
-                <Badge variant="outline">
-                  {isEs ? 'Mín. traspaso' : 'Min trade'}:{' '}
-                  {activeLeagueDetailQuery.data.rules.minTradeValuePercent}%
                 </Badge>
               </div>
             ) : null}
@@ -893,7 +886,6 @@ export function LeaguesPage() {
               className="font-mono tracking-wider"
               required
             />
-            <p className="text-xs text-muted-foreground">{t.leagues.exactTagHint}</p>
           </div>
           <div className="flex justify-end gap-2">
             <Button

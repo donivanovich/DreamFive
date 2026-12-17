@@ -429,14 +429,14 @@ export function LineupPage() {
                   <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                     {f(t.lineup.selectedTitle, { teamName: activeLeague.userTeamName })}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {isLocked
-                      ? f(t.lineup.lockedWarning, {
-                          minutes: lineupQuery.data?.lockMinutesBeforeTipoff ?? 5,
-                          round: targetRound,
-                        })
-                      : t.lineup.injuredWarning}
-                  </p>
+                  {isLocked ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {f(t.lineup.lockedWarning, {
+                        minutes: lineupQuery.data?.lockMinutesBeforeTipoff ?? 5,
+                        round: targetRound,
+                      })}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="text-right">
                   <p className="text-xs text-muted-foreground uppercase">

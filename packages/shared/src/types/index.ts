@@ -635,6 +635,23 @@ export interface WaiverClaimDto {
   readonly createdAt: string;
 }
 
+export interface LeagueChatTradeOfferDto {
+  readonly offerId: string;
+  readonly proposingTeamId: string;
+  readonly proposingTeamName: string;
+  readonly proposingTeamCode: string;
+  readonly receivingTeamId: string;
+  readonly receivingTeamName: string;
+  readonly receivingTeamCode: string;
+  readonly offeredPlayers: readonly TransferPlayerSummaryDto[];
+  readonly requestedPlayers: readonly TransferPlayerSummaryDto[];
+  readonly cashOfferedMillions: number;
+  readonly cashRequestedMillions: number;
+  readonly status: TransferStatus;
+  readonly counterChainDepth: number;
+  readonly note: string | null;
+}
+
 export interface LeagueChatMessageDto {
   readonly id: string;
   readonly leagueId: string;
@@ -645,6 +662,7 @@ export interface LeagueChatMessageDto {
   readonly leagueTeamId: string | null;
   readonly teamCode: string | null;
   readonly content: string;
+  readonly tradeOffer?: LeagueChatTradeOfferDto | null;
   readonly createdAt: string;
 }
 

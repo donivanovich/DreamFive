@@ -1,24 +1,47 @@
+import type { TransferStatus } from '@dreamfive/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquare, Search, Send } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ArrowLeftRight, ExternalLink, MessageSquare, Search, Send, X } from 'lucide-react';
 import { type SyntheticEvent, useEffect, useMemo, useRef, useState } from 'react';
 
-import { UserAvatar } from '@/components/players/PlayerBadges';
+import { PositionBadge, TeamLogo, UserAvatar } from '@/components/players/PlayerBadges';
 import { NoActiveLeagueCard } from '@/components/shared/EmptyState';
 import { ErrorFallbackCard, LoadingSkeletonCard } from '@/components/shared/LoadingErrorStates';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Badge } from '@/components/ui/Badge';
+import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { useToast } from '@/components/ui/toast-context';
 import { useDreamFiveState } from '@/hooks/use-dreamfive-state';
 import { useI18n } from '@/hooks/use-i18n';
+import { formatMillions } from '@/lib/formatters';
 import { getLocaleCode } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { chatApi } from '@/services/dreamfive-api';
+import { chatApi, transfersApi } from '@/services/dreamfive-api';
+
+function getOfferStatusMeta(
+  status: TransferStatus,
+  isEs: boolean,
+): { readonly label: string; readonly variant: BadgeVariant } {
+  switch (status) {
+    case 'PENDING':
+      return { label: isEs ? 'Pendiente' : 'Pending', variant: 'warning' };
+    case 'ACCEPTED':
+      return { label: isEs ? 'Aceptada' : 'Accepted', variant: 'success' };
+    case 'COUNTERED':
+      return { label: isEs ? 'Contraoferta' : 'Countered', variant: 'info' };
+    case 'CANCELLED':
+      return { label: isEs ? 'Cancelada' : 'Cancelled', variant: 'outline' };
+    case 'EXPIRED':
+      return { label: isEs ? 'Caducada' : 'Expired', variant: 'outline' };
+    case 'REJECTED':
+      return { label: isEs ? 'Rechazada' : 'Rejected', variant: 'danger' };
+  }
+}
 
 export function ChatPage() {
   const { activeLeague, user } = useDreamFiveState();
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const leagueId = activeLeague?.id;
@@ -51,16 +74,53 @@ export function ChatPage() {
     },
   });
 
+  const rejectTradeMutation = useMutation({
+    mutationFn: (offerId: string) => transfersApi.reject(leagueId ?? '', offerId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'chat'] }),
+        queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'transfers'] }),
+        queryClient.invalidateQueries({ queryKey: ['league', leagueId, 'alerts'] }),
+      ]);
+      showToast({
+        tone: 'success',
+        title: t.transfersPage.rejectedToastTitle,
+        message: t.transfersPage.rejectedToastMsg,
+      });
+    },
+    onError: (err: unknown) => {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : t.transfersPage.rejectErrFallback,
+      });
+    },
+  });
+
   const messages = useMemo(() => {
     const all = chatQuery.data ?? [];
     const q = searchQuery.trim().toLowerCase();
     if (!q) return all;
-    return all.filter(
-      (m) =>
+    return all.filter((m) => {
+      if (
         m.content.toLowerCase().includes(q) ||
         m.username.toLowerCase().includes(q) ||
-        (m.teamCode?.toLowerCase().includes(q) ?? false),
-    );
+        (m.teamCode?.toLowerCase().includes(q) ?? false)
+      ) {
+        return true;
+      }
+      if (m.tradeOffer) {
+        const offer = m.tradeOffer;
+        return (
+          offer.proposingTeamName.toLowerCase().includes(q) ||
+          offer.receivingTeamName.toLowerCase().includes(q) ||
+          offer.proposingTeamCode.toLowerCase().includes(q) ||
+          offer.receivingTeamCode.toLowerCase().includes(q) ||
+          offer.offeredPlayers.some((p) => p.name.toLowerCase().includes(q)) ||
+          offer.requestedPlayers.some((p) => p.name.toLowerCase().includes(q))
+        );
+      }
+      return false;
+    });
   }, [chatQuery.data, searchQuery]);
 
   useEffect(() => {
@@ -84,8 +144,8 @@ export function ChatPage() {
         title={isEs ? `Chat · ${activeLeague.name}` : `League Chat · ${activeLeague.name}`}
         description={
           isEs
-            ? 'Conversación en tiempo real entre los mánagers de la liga.'
-            : 'Live manager-to-manager chat for your league.'
+            ? 'Conversación en tiempo real y ofertas de traspaso entre mánagers de la liga.'
+            : 'Live manager chat and player-to-player trade proposals.'
         }
         actions={
           <div className="relative w-full sm:w-64">
@@ -96,7 +156,7 @@ export function ChatPage() {
               onChange={(e) => {
                 setSearchQuery(e.target.value);
               }}
-              placeholder={isEs ? 'Buscar mensajes...' : 'Search messages...'}
+              placeholder={isEs ? 'Buscar mensajes o traspasos...' : 'Search messages or trades...'}
               className="h-9 w-full rounded-md border border-border bg-card pr-3 pl-8 text-xs text-foreground focus:border-primary focus:outline-none"
             />
           </div>
@@ -135,6 +195,145 @@ export function ChatPage() {
                     getLocaleCode(language),
                     { hour: '2-digit', minute: '2-digit' },
                   );
+
+                  if (msg.tradeOffer) {
+                    const offer = msg.tradeOffer;
+                    const statusMeta = getOfferStatusMeta(offer.status, isEs);
+                    const canReject =
+                      offer.status === 'PENDING' &&
+                      offer.receivingTeamId === activeLeague.userTeamId;
+
+                    return (
+                      <div key={msg.id} className="flex justify-center">
+                        <div
+                          data-testid={`chat-trade-offer-${offer.offerId}`}
+                          className="w-full max-w-xl rounded-xl border border-primary/40 bg-surface-deep/90 p-3.5 text-xs shadow-sm"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-primary/35 bg-primary/15 text-primary">
+                                <ArrowLeftRight className="h-3.5 w-3.5" />
+                              </span>
+                              <div>
+                                <p className="font-semibold text-foreground">
+                                  {offer.counterChainDepth > 0
+                                    ? isEs
+                                      ? `Contraoferta #${String(offer.counterChainDepth)}`
+                                      : `Counteroffer #${String(offer.counterChainDepth)}`
+                                    : isEs
+                                      ? 'Oferta de traspaso'
+                                      : 'Trade Offer'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {msg.username} · {timeStr}
+                                </p>
+                              </div>
+                            </div>
+                            <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                          </div>
+
+                          <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                            <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/70 p-2.5">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                                <TeamLogo
+                                  code={offer.proposingTeamCode}
+                                  name={offer.proposingTeamName}
+                                  size="sm"
+                                />
+                                <span className="truncate">{offer.proposingTeamName}</span>
+                                <span className="text-[10px] font-normal text-muted-foreground">
+                                  ({isEs ? 'ofrece' : 'offers'})
+                                </span>
+                              </div>
+                              <div className="space-y-1">
+                                {offer.offeredPlayers.map((p) => (
+                                  <div
+                                    key={p.id}
+                                    className="flex items-center justify-between gap-1.5 text-[11px]"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <PositionBadge position={p.position} />
+                                      <span className="truncate font-medium text-foreground">
+                                        {p.name}
+                                      </span>
+                                    </span>
+                                    <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                                      {formatMillions(p.priceMillions)}
+                                    </span>
+                                  </div>
+                                ))}
+                                {offer.cashOfferedMillions > 0 ? (
+                                  <p className="pt-0.5 text-[11px] font-semibold text-[var(--tone-success)] tabular-nums">
+                                    + {formatMillions(offer.cashOfferedMillions)}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/70 p-2.5">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                                <TeamLogo
+                                  code={offer.receivingTeamCode}
+                                  name={offer.receivingTeamName}
+                                  size="sm"
+                                />
+                                <span className="truncate">{offer.receivingTeamName}</span>
+                                <span className="text-[10px] font-normal text-muted-foreground">
+                                  ({isEs ? 'entrega' : 'sends'})
+                                </span>
+                              </div>
+                              <div className="space-y-1">
+                                {offer.requestedPlayers.map((p) => (
+                                  <div
+                                    key={p.id}
+                                    className="flex items-center justify-between gap-1.5 text-[11px]"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <PositionBadge position={p.position} />
+                                      <span className="truncate font-medium text-foreground">
+                                        {p.name}
+                                      </span>
+                                    </span>
+                                    <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                                      {formatMillions(p.priceMillions)}
+                                    </span>
+                                  </div>
+                                ))}
+                                {offer.cashRequestedMillions > 0 ? (
+                                  <p className="pt-0.5 text-[11px] font-semibold text-[var(--tone-warning)] tabular-nums">
+                                    + {formatMillions(offer.cashRequestedMillions)}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-2.5">
+                            {canReject ? (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                disabled={rejectTradeMutation.isPending}
+                                onClick={() => {
+                                  rejectTradeMutation.mutate(offer.offerId);
+                                }}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                {isEs ? 'Rechazar' : 'Reject'}
+                              </Button>
+                            ) : null}
+                            <Link to="/transfers" search={{ offerId: offer.offerId }}>
+                              <Button size="sm" variant="primary">
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                {isEs ? 'Ver traspaso' : 'View trade'}
+                              </Button>
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
                       key={msg.id}
