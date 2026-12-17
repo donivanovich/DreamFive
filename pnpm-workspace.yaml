@@ -35,6 +35,12 @@ allowBuilds:
   msgpackr-extract: false
   prisma: true
 
+# --- Overrides de seguridad para dependencias transitivas ---------------------
+overrides:
+  'cross-spawn@>=7.0.0 <7.1.1': '>=7.1.1'
+  'engine.io@<6.6.13': '>=6.6.13'
+  'ws@>=8.0.0 <8.23.0': '>=8.23.0'
+
 # --- Catálogo de versiones compartidas -----------------------------------------
 catalog:
   '@nestjs/common': 12.4.2
