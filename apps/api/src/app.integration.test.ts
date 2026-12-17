@@ -613,8 +613,12 @@ describeIfInfra('Integración HTTP Full Stack de DreamFive API (NestJS + Fastify
       }[];
     }>().roster;
 
-    const reqP = rosterB.find((p) => p.position === 'PG');
-    const offP = rosterA.find((p) => p.position === 'PG');
+    const reqP = [...rosterB]
+      .filter((p) => p.position === 'PG')
+      .sort((a, b) => a.priceMillions - b.priceMillions)[0];
+    const offP = [...rosterA]
+      .filter((p) => p.position === 'PG')
+      .sort((a, b) => b.priceMillions - a.priceMillions)[0];
     if (!reqP || !offP) {
       throw new Error('No se encontraron bases disponibles en las plantillas de prueba.');
     }
