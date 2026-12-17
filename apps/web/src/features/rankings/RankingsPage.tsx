@@ -44,6 +44,9 @@ export function RankingsPage() {
   const standings = (rankingsQuery.data?.standings ?? []).map(mapStandingDtoToUi);
   const recentScores = rankingsQuery.data?.recentUserScores ?? [];
   const seasons = seasonsQuery.data ?? [];
+  const leaderFp = standings[0]?.fantasyPoints ?? 0;
+  const eighthFp = standings[7]?.fantasyPoints ?? 0;
+  const userStanding = standings.find((s) => s.isUserTeam);
 
   return (
     <div className="space-y-6">
@@ -98,76 +101,116 @@ export function RankingsPage() {
       ) : rankingsQuery.isLoading ? (
         <LoadingSkeletonCard />
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-          <StandingsTable entries={standings} compact={preferences.compactTables} />
+        <div className="space-y-4">
+          {userStanding && standings.length >= 8 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={userStanding.rank <= 8 ? 'success' : 'warning'}>
+                  {userStanding.rank <= 8
+                    ? isEs
+                      ? `En zona Playoffs (#${String(userStanding.rank)})`
+                      : `In Playoff Zone (#${String(userStanding.rank)})`
+                    : isEs
+                      ? `Fuera de Playoffs (#${String(userStanding.rank)})`
+                      : `Outside Playoffs (#${String(userStanding.rank)})`}
+                </Badge>
+                <span className="text-muted-foreground tabular-nums">
+                  {userStanding.rank === 1
+                    ? isEs
+                      ? 'Líder de la liga'
+                      : 'League leader'
+                    : isEs
+                      ? `A ${formatStatNumber(Math.max(0, leaderFp - userStanding.fantasyPoints))} DP del #1`
+                      : `${formatStatNumber(Math.max(0, leaderFp - userStanding.fantasyPoints))} DP behind #1`}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {userStanding.rank <= 8
+                  ? isEs
+                    ? `Margen sobre #8: +${formatStatNumber(Math.max(0, userStanding.fantasyPoints - eighthFp))} DP`
+                    : `Cushion over #8: +${formatStatNumber(Math.max(0, userStanding.fantasyPoints - eighthFp))} DP`
+                  : isEs
+                    ? `Distancia al corte #8: -${formatStatNumber(Math.max(0, eighthFp - userStanding.fantasyPoints))} DP`
+                    : `Behind #8 cutline: -${formatStatNumber(Math.max(0, eighthFp - userStanding.fantasyPoints))} DP`}
+              </span>
+            </div>
+          ) : null}
 
-          <Card className="h-fit">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2">
-                <Trophy className="h-4 w-4 text-primary" />
-                {t.rankingsPage.roundBreakdownTitle}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {recentScores.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t.rankingsPage.noClosedRounds}</p>
-              ) : (
-                recentScores.map((round) => (
-                  <div
-                    key={round.roundNumber}
-                    className="space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Badge variant="outline">
-                        {t.common.roundLabel} {round.roundNumber}
-                      </Badge>
-                      <span className="font-display text-base font-bold text-primary tabular-nums">
-                        {formatStatNumber(round.totalFp)} {t.common.dp}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1 text-center sm:gap-2">
-                      {(['PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos) => {
-                        const slot = round.breakdownJson[pos];
-                        const playerId = slot?.playerId ?? null;
-                        return (
-                          <div
-                            key={pos}
-                            {...(playerId
-                              ? getTriggerProps({
-                                  id: playerId,
-                                  name: slot?.playerName ?? pos,
-                                  position: pos,
-                                  teamId: activeLeague.userTeamId,
-                                  teamCode: activeLeague.userTeamCode,
-                                })
-                              : {})}
-                            onClick={() => {
-                              if (playerId) {
-                                inspectPlayer(playerId);
+          <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+            <StandingsTable
+              entries={standings}
+              compact={preferences.compactTables}
+              showPlayoffCutline
+            />
+
+            <Card className="h-fit">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-primary" />
+                  {t.rankingsPage.roundBreakdownTitle}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {recentScores.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t.rankingsPage.noClosedRounds}</p>
+                ) : (
+                  recentScores.map((round) => (
+                    <div
+                      key={round.roundNumber}
+                      className="space-y-2 rounded-lg border border-border bg-surface-deep/75 p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Badge variant="outline">
+                          {t.common.roundLabel} {round.roundNumber}
+                        </Badge>
+                        <span className="font-display text-base font-bold text-primary tabular-nums">
+                          {formatStatNumber(round.totalFp)} {t.common.dp}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1 text-center sm:gap-2">
+                        {(['PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos) => {
+                          const slot = round.breakdownJson[pos];
+                          const playerId = slot?.playerId ?? null;
+                          return (
+                            <div
+                              key={pos}
+                              {...(playerId
+                                ? getTriggerProps({
+                                    id: playerId,
+                                    name: slot?.playerName ?? pos,
+                                    position: pos,
+                                    teamId: activeLeague.userTeamId,
+                                    teamCode: activeLeague.userTeamCode,
+                                  })
+                                : {})}
+                              onClick={() => {
+                                if (playerId) {
+                                  inspectPlayer(playerId);
+                                }
+                              }}
+                              className={
+                                playerId
+                                  ? 'min-w-0 cursor-pointer rounded border border-border/70 bg-card/70 px-1 py-1 transition-colors hover:border-primary/45 sm:py-1.5'
+                                  : 'min-w-0 rounded border border-border/70 bg-card/70 px-1 py-1 sm:py-1.5'
                               }
-                            }}
-                            className={
-                              playerId
-                                ? 'min-w-0 cursor-pointer rounded border border-border/70 bg-card/70 px-1 py-1 transition-colors hover:border-primary/45 sm:py-1.5'
-                                : 'min-w-0 rounded border border-border/70 bg-card/70 px-1 py-1 sm:py-1.5'
-                            }
-                          >
-                            <p className="text-[10px] font-bold text-primary">{pos}</p>
-                            <p className="truncate text-[10px] text-muted-foreground">
-                              {slot?.playerName?.split(' ').at(-1) ?? '-'}
-                            </p>
-                            <p className="font-semibold text-foreground tabular-nums">
-                              {formatStatNumber(slot?.fp ?? 0)}
-                            </p>
-                          </div>
-                        );
-                      })}
+                            >
+                              <p className="text-[10px] font-bold text-primary">{pos}</p>
+                              <p className="truncate text-[10px] text-muted-foreground">
+                                {slot?.playerName?.split(' ').at(-1) ?? '-'}
+                              </p>
+                              <p className="font-semibold text-foreground tabular-nums">
+                                {formatStatNumber(slot?.fp ?? 0)}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       )}
     </div>

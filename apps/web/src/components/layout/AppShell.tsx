@@ -58,19 +58,54 @@ interface NavItem {
   readonly matchPaths?: readonly string[];
 }
 
-const PRIMARY_NAV: readonly NavItem[] = [
-  { to: '/', labelKey: 'dashboard', icon: LayoutDashboard, matchPaths: ['/', '/dashboard'] },
-  { to: '/leagues', labelKey: 'leagues', icon: Trophy },
-  { to: '/teams', labelKey: 'teams', icon: Shield },
-  { to: '/lineup', labelKey: 'lineup', icon: UserCheck },
-  { to: '/players', labelKey: 'players', icon: Users },
-  { to: '/market', labelKey: 'market', icon: TrendingUp },
-  { to: '/transfers', labelKey: 'transfers', icon: ArrowLeftRight },
-  { to: '/rankings', labelKey: 'rankings', icon: Trophy },
-  { to: '/analytics', labelKey: 'analytics', icon: BarChart3 },
-  { to: '/matches', labelKey: 'matches', icon: Activity },
-  { to: '/chat', labelKey: 'chat', icon: MessageSquare },
-  { to: '/mail', labelKey: 'mail', icon: Mail },
+interface NavGroup {
+  readonly id: string;
+  readonly labelEs: string;
+  readonly labelEn: string;
+  readonly items: readonly NavItem[];
+}
+
+const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    id: 'gameday',
+    labelEs: 'Jornada',
+    labelEn: 'Game Day',
+    items: [
+      { to: '/', labelKey: 'dashboard', icon: LayoutDashboard, matchPaths: ['/', '/dashboard'] },
+      { to: '/lineup', labelKey: 'lineup', icon: UserCheck },
+      { to: '/matches', labelKey: 'matches', icon: Activity },
+    ],
+  },
+  {
+    id: 'roster',
+    labelEs: 'Plantilla',
+    labelEn: 'Roster',
+    items: [
+      { to: '/teams', labelKey: 'teams', icon: Shield },
+      { to: '/players', labelKey: 'players', icon: Users },
+    ],
+  },
+  {
+    id: 'market',
+    labelEs: 'Mercado',
+    labelEn: 'Market',
+    items: [
+      { to: '/market', labelKey: 'market', icon: TrendingUp },
+      { to: '/transfers', labelKey: 'transfers', icon: ArrowLeftRight },
+    ],
+  },
+  {
+    id: 'league',
+    labelEs: 'Liga y Social',
+    labelEn: 'League & Social',
+    items: [
+      { to: '/leagues', labelKey: 'leagues', icon: Trophy },
+      { to: '/rankings', labelKey: 'rankings', icon: Trophy },
+      { to: '/analytics', labelKey: 'analytics', icon: BarChart3 },
+      { to: '/chat', labelKey: 'chat', icon: MessageSquare },
+      { to: '/mail', labelKey: 'mail', icon: Mail },
+    ],
+  },
 ];
 
 const ACCOUNT_NAV: readonly NavItem[] = [
@@ -127,57 +162,59 @@ function SidebarContent({
         ) : null}
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4" aria-label="Primary navigation">
-        <div>
-          <p className="px-3 pb-2 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-            {language === 'es' ? 'Principal' : 'Main'}
-          </p>
-          <ul className="space-y-1">
-            {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon;
-              const active = isNavItemActive(pathname, item);
-              const badgeCount =
-                item.to === '/leagues'
-                  ? pendingInvitationsCount
-                  : item.to === '/mail'
-                    ? unreadMailCount
-                    : 0;
-              return (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    onClick={onNavigate}
-                    className={cn(
-                      'flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                      active
-                        ? 'border border-primary/25 bg-primary/15 text-primary'
-                        : 'border border-transparent text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
-                    )}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon
-                        className={cn(
-                          'h-4 w-4 shrink-0',
-                          active ? 'text-primary' : 'text-muted-foreground',
-                        )}
-                      />
-                      <span>{t.nav[item.labelKey]}</span>
-                    </span>
-                    {badgeCount > 0 ? (
-                      <Badge variant="primary" className="px-1.5 py-0 text-[10px]">
-                        {badgeCount}
-                      </Badge>
-                    ) : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary navigation">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.id}>
+            <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+              {language === 'es' ? group.labelEs : group.labelEn}
+            </p>
+            <ul className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = isNavItemActive(pathname, item);
+                const badgeCount =
+                  item.to === '/leagues'
+                    ? pendingInvitationsCount
+                    : item.to === '/mail'
+                      ? unreadMailCount
+                      : 0;
+                return (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      onClick={onNavigate}
+                      className={cn(
+                        'flex min-h-[42px] items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors lg:min-h-[38px]',
+                        active
+                          ? 'border border-primary/25 bg-primary/15 text-primary'
+                          : 'border border-transparent text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
+                      )}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            active ? 'text-primary' : 'text-muted-foreground',
+                          )}
+                        />
+                        <span>{t.nav[item.labelKey]}</span>
+                      </span>
+                      {badgeCount > 0 ? (
+                        <Badge variant="primary" className="px-1.5 py-0 text-[10px]">
+                          {badgeCount}
+                        </Badge>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
 
         {isSimulationAdmin ? (
           <div>
-            <p className="px-3 pb-2 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+            <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
               {language === 'es' ? 'Motor y Control' : 'Engine & Control'}
             </p>
             <ul className="space-y-1">
@@ -186,7 +223,7 @@ function SidebarContent({
                   to="/simulation"
                   onClick={onNavigate}
                   className={cn(
-                    'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                    'flex min-h-[42px] items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors lg:min-h-[38px]',
                     pathname === '/simulation'
                       ? 'border border-primary/25 bg-primary/15 text-primary'
                       : 'border border-transparent text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
@@ -206,7 +243,7 @@ function SidebarContent({
         ) : null}
 
         <div>
-          <p className="px-3 pb-2 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+          <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
             {language === 'es' ? 'Cuenta' : 'Account'}
           </p>
           <ul className="space-y-1">
@@ -219,7 +256,7 @@ function SidebarContent({
                     to={item.to}
                     onClick={onNavigate}
                     className={cn(
-                      'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                      'flex min-h-[42px] items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors lg:min-h-[38px]',
                       active
                         ? 'border border-primary/25 bg-primary/15 text-primary'
                         : 'border border-transparent text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
@@ -415,12 +452,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                   <span className="hidden text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:inline">
                     {language === 'es' ? 'Liga:' : 'League:'}
                   </span>
-                  <span className="max-w-[125px] truncate font-medium text-foreground sm:max-w-[200px]">
+                  <span className="max-w-[95px] truncate font-medium text-foreground sm:max-w-[180px] md:max-w-[220px]">
                     {activeLeague.name}
                   </span>
                   <Badge
                     variant={activeLeague.userRole === 'PRESIDENT' ? 'primary' : 'outline'}
-                    className="hidden sm:inline-flex"
+                    className="hidden md:inline-flex"
                   >
                     {translateLeagueRole(activeLeague.userRole, language)}
                   </Badge>
@@ -496,6 +533,15 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                   {t.common.roundShort}
                   {activeLeague.currentRoundNumber}/{activeLeague.totalRounds}
                 </Badge>
+                {pathname !== '/lineup' ? (
+                  <Link
+                    to="/lineup"
+                    className="hidden h-8 items-center gap-1.5 rounded-md border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 xl:inline-flex"
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>{t.nav.lineup}</span>
+                  </Link>
+                ) : null}
                 <AlertsBell leagueId={activeLeague.id} />
               </>
             ) : null}

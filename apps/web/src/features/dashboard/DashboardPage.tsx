@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Activity, ArrowLeftRight, CalendarClock, Shield, Trophy, UserCheck } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeftRight,
+  CalendarClock,
+  Shield,
+  Trophy,
+  UserCheck,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import { MarketMoversCard } from '@/components/market/MarketMoversCard';
@@ -125,6 +133,9 @@ export function DashboardPage() {
 
   const rosterPlayers = (teamDetailQuery.data?.roster ?? []).map(mapPlayerDtoToUi);
   const starterPlayers = rosterPlayers.filter((p) => starterIds.has(p.id));
+  const unavailableStarters = starterPlayers.filter(
+    (p) => p.status === 'Injured' || p.status === 'Suspended',
+  );
   const pendingIncomingCount = (transfersQuery.data?.offers ?? []).filter(
     (o) => o.status === 'PENDING' && o.receivingTeamId === activeLeague.userTeamId,
   ).length;
@@ -366,7 +377,20 @@ export function DashboardPage() {
                   </Button>
                 </Link>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                {unavailableStarters.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs">
+                    <span className="flex items-center gap-2 font-medium text-foreground">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                      {language === 'es'
+                        ? `${String(unavailableStarters.length)} titular(es) con baja médica o sanción: ${unavailableStarters.map((p) => p.name).join(', ')}`
+                        : `${String(unavailableStarters.length)} unavailable starter(s): ${unavailableStarters.map((p) => p.name).join(', ')}`}
+                    </span>
+                    <Link to="/lineup" className="font-semibold text-primary hover:underline">
+                      {language === 'es' ? 'Ajustar quinteto →' : 'Fix lineup →'}
+                    </Link>
+                  </div>
+                ) : null}
                 <PlayerTable
                   players={starterPlayers.length > 0 ? starterPlayers : rosterPlayers.slice(0, 5)}
                   compact
@@ -394,6 +418,26 @@ export function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {userMatches.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
+                  {t.dashboard.recentUpcomingMatches}
+                </h2>
+                <Link to="/matches">
+                  <Button variant="ghost" size="sm">
+                    {t.dashboard.goMatchCenter}
+                  </Button>
+                </Link>
+              </div>
+              <div className="grid gap-2.5 sm:gap-3 md:grid-cols-2">
+                {userMatches.map((match) => (
+                  <MatchCard key={match.id} match={match} />
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid gap-6 lg:grid-cols-2">
             <MarketMoversCard title={t.dashboard.biggestGainers} direction="up" players={gainers} />
@@ -436,26 +480,6 @@ export function DashboardPage() {
               )}
             </CardContent>
           </Card>
-
-          {userMatches.length > 0 ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold tracking-wider text-foreground uppercase">
-                  {t.dashboard.recentUpcomingMatches}
-                </h2>
-                <Link to="/matches">
-                  <Button variant="ghost" size="sm">
-                    {t.dashboard.goMatchCenter}
-                  </Button>
-                </Link>
-              </div>
-              <div className="grid gap-2.5 sm:gap-3 md:grid-cols-2">
-                {userMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} />
-                ))}
-              </div>
-            </div>
-          ) : null}
         </>
       )}
 

@@ -67,6 +67,8 @@ export function TransfersPage() {
     readonly counterpartyTeam: string;
   } | null>(null);
   const [faPosFilter, setFaPosFilter] = useState<Position | 'ALL'>('ALL');
+  const [faSearch, setFaSearch] = useState('');
+  const [faSort, setFaSort] = useState<'ovr' | 'price' | 'age'>('ovr');
   const [signingFa, setSigningFa] = useState<FreeAgentDto | null>(null);
   const [dropPlayerId, setDropPlayerId] = useState<string>('');
   const isEs = language === 'es';
@@ -455,7 +457,7 @@ export function TransfersPage() {
                     : 'Sign an available free agent by waiving 1 player from your 18-man roster (keeping all 5 positions covered).'}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(['ALL', ...ALL_POSITIONS] as const).map((pos) => (
                   <button
                     key={pos}
@@ -464,7 +466,7 @@ export function TransfersPage() {
                       setFaPosFilter(pos);
                     }}
                     className={cn(
-                      'cursor-pointer rounded border px-2.5 py-1 text-xs font-semibold transition-colors',
+                      'min-h-[36px] cursor-pointer rounded border px-2.5 py-1 text-xs font-semibold transition-colors',
                       faPosFilter === pos
                         ? 'border-primary/40 bg-primary/15 text-primary'
                         : 'border-border bg-surface-deep text-muted-foreground hover:text-foreground',
@@ -475,70 +477,118 @@ export function TransfersPage() {
                 ))}
               </div>
             </CardHeader>
-            <CardContent>
-              {freeAgentsQuery.isLoading ? (
-                <LoadingSkeletonCard />
-              ) : freeAgentsQuery.isError ? (
-                <ErrorFallbackCard
-                  title={isEs ? 'Error al cargar agentes libres' : 'Could not load free agents'}
-                  onRetry={() => {
-                    void freeAgentsQuery.refetch();
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={faSearch}
+                  onChange={(e) => {
+                    setFaSearch(e.target.value);
                   }}
+                  placeholder={isEs ? 'Buscar agente libre...' : 'Search free agent...'}
+                  className="max-w-xs flex-1"
                 />
-              ) : (freeAgentsQuery.data?.freeAgents.length ?? 0) === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  {isEs
-                    ? 'No hay agentes libres disponibles en esta posición.'
-                    : 'No free agents available at this position.'}
-                </p>
-              ) : (
-                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {(freeAgentsQuery.data?.freeAgents ?? []).map((fa) => (
-                    <div
-                      key={fa.id}
-                      className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface-deep/75 p-3 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <PositionBadge position={fa.position} />
-                            <span className="truncate font-semibold text-foreground">
-                              {fa.name}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-[11px] text-muted-foreground">
-                            OVR {fa.overallRating} · {fa.age} {t.common.yearsOld} · {fa.role}
-                          </p>
-                        </div>
-                        <Badge variant="primary">{formatMillions(fa.priceMillions)}</Badge>
-                      </div>
-                      <div className="grid grid-cols-6 gap-1 rounded bg-card/70 px-2 py-1 text-center text-[10px]">
-                        <span>ATQ {fa.offense}</span>
-                        <span>DEF {fa.defense}</span>
-                        <span>PAS {fa.playmaking}</span>
-                        <span>REB {fa.rebounding}</span>
-                        <span>FIS {fa.athleticism}</span>
-                        <span>IQ {fa.iq}</span>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={
-                          (freeAgentsQuery.data?.userBudgetMillions ?? 0) < fa.priceMillions
-                        }
-                        onClick={() => {
-                          setSigningFa(fa);
-                          const samePos = userRoster.find((p) => p.position === fa.position);
-                          setDropPlayerId(samePos?.id ?? userRoster[0]?.id ?? '');
-                        }}
+                <select
+                  aria-label={isEs ? 'Ordenar agentes libres' : 'Sort free agents'}
+                  value={faSort}
+                  onChange={(e) => {
+                    setFaSort(e.target.value as 'ovr' | 'price' | 'age');
+                  }}
+                  className="h-9 rounded-md border border-border bg-surface-deep px-3 text-xs font-medium text-foreground"
+                >
+                  <option value="ovr">{isEs ? 'Ordenar: Mejor OVR' : 'Sort: Highest OVR'}</option>
+                  <option value="price">
+                    {isEs ? 'Ordenar: Menor precio' : 'Sort: Lowest price'}
+                  </option>
+                  <option value="age">{isEs ? 'Ordenar: Más jóvenes' : 'Sort: Youngest'}</option>
+                </select>
+              </div>
+              {(() => {
+                const normalizedFaSearch = faSearch.trim().toLowerCase();
+                const filteredFreeAgents = [...(freeAgentsQuery.data?.freeAgents ?? [])]
+                  .filter(
+                    (fa) =>
+                      normalizedFaSearch.length === 0 ||
+                      fa.name.toLowerCase().includes(normalizedFaSearch),
+                  )
+                  .sort((a, b) =>
+                    faSort === 'price'
+                      ? a.priceMillions - b.priceMillions
+                      : faSort === 'age'
+                        ? a.age - b.age
+                        : b.overallRating - a.overallRating,
+                  );
+
+                if (freeAgentsQuery.isLoading) {
+                  return <LoadingSkeletonCard />;
+                }
+                if (freeAgentsQuery.isError) {
+                  return (
+                    <ErrorFallbackCard
+                      title={isEs ? 'Error al cargar agentes libres' : 'Could not load free agents'}
+                      onRetry={() => {
+                        void freeAgentsQuery.refetch();
+                      }}
+                    />
+                  );
+                }
+                if (filteredFreeAgents.length === 0) {
+                  return (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      {isEs
+                        ? 'No hay agentes libres disponibles con esos filtros.'
+                        : 'No free agents match those filters.'}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredFreeAgents.map((fa) => (
+                      <div
+                        key={fa.id}
+                        className="flex flex-col justify-between gap-2.5 rounded-lg border border-border bg-surface-deep/75 p-3 text-xs"
                       >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        {isEs ? 'Fichar jugador' : 'Sign player'}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <PositionBadge position={fa.position} />
+                              <span className="truncate font-semibold text-foreground">
+                                {fa.name}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              OVR {fa.overallRating} · {fa.age} {t.common.yearsOld} · {fa.role}
+                            </p>
+                          </div>
+                          <Badge variant="primary">{formatMillions(fa.priceMillions)}</Badge>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1 rounded bg-card/70 px-2 py-1.5 text-center text-[10px] sm:grid-cols-6">
+                          <span>ATQ {fa.offense}</span>
+                          <span>DEF {fa.defense}</span>
+                          <span>PAS {fa.playmaking}</span>
+                          <span>REB {fa.rebounding}</span>
+                          <span>FIS {fa.athleticism}</span>
+                          <span>IQ {fa.iq}</span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={
+                            (freeAgentsQuery.data?.userBudgetMillions ?? 0) < fa.priceMillions
+                          }
+                          onClick={() => {
+                            setSigningFa(fa);
+                            const samePos = userRoster.find((p) => p.position === fa.position);
+                            setDropPlayerId(samePos?.id ?? userRoster[0]?.id ?? '');
+                          }}
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          {isEs ? 'Fichar jugador' : 'Sign player'}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 
@@ -610,6 +660,68 @@ export function TransfersPage() {
                     ))}
                   </select>
                 </div>
+                {(() => {
+                  const dropCandidate = userRoster.find((p) => p.id === dropPlayerId);
+                  if (!dropCandidate) return null;
+                  const rows = [
+                    ['OVR', signingFa.overallRating, dropCandidate.overallRating],
+                    [isEs ? 'Ataque' : 'Offense', signingFa.offense, dropCandidate.offense],
+                    [isEs ? 'Defensa' : 'Defense', signingFa.defense, dropCandidate.defense],
+                    [
+                      isEs ? 'Dirección' : 'Playmaking',
+                      signingFa.playmaking,
+                      dropCandidate.playmaking,
+                    ],
+                    [
+                      isEs ? 'Rebote' : 'Rebounding',
+                      signingFa.rebounding,
+                      dropCandidate.rebounding,
+                    ],
+                    [
+                      isEs ? 'Físico' : 'Athleticism',
+                      signingFa.athleticism,
+                      dropCandidate.athleticism,
+                    ],
+                    ['IQ', signingFa.iq, dropCandidate.iq],
+                  ] as const;
+                  return (
+                    <div className="space-y-1 rounded-lg border border-border bg-surface-deep/70 p-2.5 text-xs">
+                      <div className="grid grid-cols-3 border-b border-border/60 pb-1 text-[10px] font-semibold text-muted-foreground uppercase">
+                        <span className="truncate text-primary">{signingFa.name}</span>
+                        <span className="text-center">{isEs ? 'Comparativa' : 'Compare'}</span>
+                        <span className="truncate text-right">{dropCandidate.name}</span>
+                      </div>
+                      {rows.map(([label, incomingVal, outgoingVal]) => (
+                        <div
+                          key={label}
+                          className="grid grid-cols-3 items-center py-0.5 text-[11px]"
+                        >
+                          <span
+                            className={cn(
+                              'font-mono tabular-nums',
+                              incomingVal > outgoingVal
+                                ? 'font-bold text-[var(--tone-success)]'
+                                : 'text-foreground',
+                            )}
+                          >
+                            {incomingVal}
+                          </span>
+                          <span className="text-center text-muted-foreground">{label}</span>
+                          <span
+                            className={cn(
+                              'text-right font-mono tabular-nums',
+                              outgoingVal > incomingVal
+                                ? 'font-bold text-amber-400'
+                                : 'text-foreground',
+                            )}
+                          >
+                            {outgoingVal}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-end gap-2">
                   <Button
                     variant="outline"
@@ -917,6 +1029,42 @@ export function TransfersPage() {
                   />
                 </div>
               </div>
+
+              {totalOfferedPackage > 0 || totalRequestedPackage > 0 ? (
+                <div className="space-y-1.5 rounded-lg border border-border bg-surface-deep/65 p-3 text-xs">
+                  {(() => {
+                    const ratio =
+                      totalRequestedPackage > 0
+                        ? Math.round((totalOfferedPackage / totalRequestedPackage) * 100)
+                        : 100;
+                    const delta = totalOfferedPackage - totalRequestedPackage;
+                    const barPct = Math.min(100, Math.max(6, Math.round((ratio / 150) * 100)));
+                    const barColor =
+                      ratio < 50 ? 'bg-red-500' : ratio < 85 ? 'bg-amber-500' : 'bg-emerald-500';
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            {isEs ? 'Balance de valor del traspaso' : 'Trade Value Balance'}
+                          </span>
+                          <span className="font-mono text-[11px] tabular-nums">
+                            {formatMillions(totalOfferedPackage)} vs{' '}
+                            {formatMillions(totalRequestedPackage)} ({ratio}% ·{' '}
+                            {delta >= 0 ? '+' : ''}
+                            {formatMillions(delta)})
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                          <div
+                            className={cn('h-full rounded-full transition-all', barColor)}
+                            style={{ width: `${String(barPct)}%` }}
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-deep/80 p-3 text-xs">
                 <div className="min-w-0 space-y-1">

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { PlayoffBracketMatchDto } from '@dreamfive/shared';
 import {
+  ArrowLeftRight,
   Award,
   BarChart3,
   Crown,
@@ -87,6 +88,7 @@ export function AnalyticsPage() {
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('analytics');
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+  const [compareSearch, setCompareSearch] = useState<string>('');
   const [compareLeftId, setCompareLeftId] = useState<string>('');
   const [compareRightId, setCompareRightId] = useState<string>('');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
@@ -121,7 +123,14 @@ export function AnalyticsPage() {
     enabled: Boolean(leagueId) && activeTab === 'analytics',
   });
 
-  const comparePool = useMemo(() => allPlayersQuery.data?.items ?? [], [allPlayersQuery.data]);
+  const comparePool = useMemo(() => {
+    const items = allPlayersQuery.data?.items ?? [];
+    const q = compareSearch.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (p) => p.name.toLowerCase().includes(q) || p.teamCode.toLowerCase().includes(q),
+    );
+  }, [allPlayersQuery.data, compareSearch]);
   const leftPlayer = useMemo(
     () => comparePool.find((p) => p.id === compareLeftId) ?? comparePool[0] ?? null,
     [compareLeftId, comparePool],
@@ -203,7 +212,7 @@ export function AnalyticsPage() {
                 setActiveTab(tab.id);
               }}
               className={cn(
-                'inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+                'inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm',
                 active
                   ? 'border-primary/40 bg-primary/15 text-primary'
                   : 'border-border bg-card text-muted-foreground hover:text-foreground',
@@ -319,6 +328,34 @@ export function AnalyticsPage() {
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={compareSearch}
+                    onChange={(e) => {
+                      setCompareSearch(e.target.value);
+                    }}
+                    placeholder={
+                      isEs
+                        ? 'Filtrar jugadores o equipo (ej. LAR)...'
+                        : 'Filter players or team code...'
+                    }
+                    className="h-9 min-w-[200px] flex-1 rounded-md border border-border bg-secondary/40 px-3 text-xs text-foreground focus:border-primary focus:outline-none"
+                  />
+                  {leftPlayer && rightPlayer ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompareLeftId(rightPlayer.id);
+                        setCompareRightId(leftPlayer.id);
+                      }}
+                      className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:border-primary/45 hover:text-primary"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      {isEs ? 'Intercambiar' : 'Swap'}
+                    </button>
+                  ) : null}
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <select
                     aria-label={isEs ? 'Jugador A' : 'Player A'}
@@ -326,7 +363,7 @@ export function AnalyticsPage() {
                     onChange={(e) => {
                       setCompareLeftId(e.target.value);
                     }}
-                    className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-foreground"
+                    className="min-h-[40px] rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-foreground"
                   >
                     {comparePool.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -340,7 +377,7 @@ export function AnalyticsPage() {
                     onChange={(e) => {
                       setCompareRightId(e.target.value);
                     }}
-                    className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-foreground"
+                    className="min-h-[40px] rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-foreground"
                   >
                     {comparePool.map((p) => (
                       <option key={p.id} value={p.id}>

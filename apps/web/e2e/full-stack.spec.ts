@@ -88,11 +88,18 @@ test.describe('DreamFive Full Stack E2E', () => {
       ).toBeVisible({ timeout: 10_000 });
     }
 
-    // 4. Lineup: equal height "Squad options" header across all 5 slots & reload persistence
+    // 4. Lineup: interactive half-court board + toggle to cards view (equal height "Squad options" header across all 5 slots) & reload persistence
     await page.locator('a[href="/lineup"]').first().click();
     await expect(page.getByRole('heading', { name: /Starting Five Lineup/i })).toBeVisible({
       timeout: 15_000,
     });
+
+    await expect(page.getByTestId('lineup-half-court')).toBeVisible({ timeout: 10_000 });
+    for (const pos of ['PG', 'SG', 'SF', 'PF', 'C'] as const) {
+      await expect(page.getByTestId(`court-node-${pos}`)).toBeVisible();
+    }
+
+    await page.getByTestId('lineup-view-cards').click();
 
     const squadHeaders = page.getByText(/^Squad options \(\d+\)$/);
     await expect(squadHeaders).toHaveCount(5);

@@ -12,7 +12,12 @@ const USER_ROUTES = [
   { path: '/market', heading: /League Dynamic Market|Mercado/i },
   { path: '/transfers', heading: /Transfer & Trade Desk|Traspasos/i },
   { path: '/rankings', heading: /Standings · |Standings|Clasificación · |Clasificación/i },
+  {
+    path: '/analytics',
+    heading: /Analytics, Playoffs & Archive|Estadísticas, Playoffs y Palmarés/i,
+  },
   { path: '/matches', heading: /Match Center|Partidos/i },
+  { path: '/chat', heading: /League Chat|Chat/i },
   { path: '/mail', heading: /League Mail|Correo de la liga/i },
   { path: '/profile', heading: /Manager Profile|Perfil/i },
   { path: '/settings', heading: /Panel Settings|Ajustes/i },

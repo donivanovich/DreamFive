@@ -48,10 +48,12 @@ export function MatchesPage() {
   const leagueId = activeLeague?.id ?? null;
 
   const [selectedRound, setSelectedRound] = useState<'ALL' | number>('ALL');
+  const [stageFilter, setStageFilter] = useState<'ALL' | 'REGULAR' | 'PLAYOFFS'>('ALL');
   const [onlyMyTeam, setOnlyMyTeam] = useState(false);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [boxSort, setBoxSort] = useState<SortState<BoxScoreSortKey> | null>(null);
   const detailErrorRef = useRef<string | null>(null);
+  const isEs = language === 'es';
 
   const matchesQuery = useQuery({
     queryKey: ['league', leagueId, 'matches', selectedRound, onlyMyTeam],
@@ -115,14 +117,23 @@ export function MatchesPage() {
   }
 
   const matches = matchesQuery.data?.items ?? [];
+  const hasPlayoffMatches = matches.some((m) => m.stage && m.stage !== 'REGULAR');
+  const stageFilteredMatches = matches.filter((m) => {
+    const isPlayoff = m.stage !== undefined && m.stage !== 'REGULAR';
+    if (stageFilter === 'PLAYOFFS') return isPlayoff;
+    if (stageFilter === 'REGULAR') return !isPlayoff;
+    return true;
+  });
   const visibleMatches =
-    selectedRound === 'ALL' && !onlyMyTeam
-      ? matches.filter(
+    selectedRound === 'ALL' && !onlyMyTeam && stageFilter === 'ALL'
+      ? stageFilteredMatches.filter(
           (m) =>
-            m.roundNumber >= Math.max(1, activeLeague.currentRoundNumber) &&
-            m.roundNumber <= activeLeague.currentRoundNumber + 2,
+            (m.stage !== undefined && m.stage !== 'REGULAR') ||
+            (m.roundNumber >= Math.max(1, activeLeague.currentRoundNumber) &&
+              m.roundNumber <= activeLeague.currentRoundNumber + 2),
         )
-      : matches;
+      : stageFilteredMatches;
+  const maxRoundOption = Math.max(activeLeague.totalRounds, ...matches.map((m) => m.roundNumber));
 
   return (
     <div className="space-y-6">
@@ -140,13 +151,44 @@ export function MatchesPage() {
               className="h-9 max-w-full min-w-0 flex-1 rounded-md border border-border bg-surface-deep px-3 text-sm text-foreground sm:flex-initial"
             >
               <option value="ALL">{t.matchesPage.upcomingRoundsOption}</option>
-              {Array.from({ length: activeLeague.totalRounds }, (_, i) => i + 1).map((round) => (
+              {Array.from({ length: maxRoundOption }, (_, i) => i + 1).map((round) => (
                 <option key={round} value={String(round)}>
-                  {f(t.matchesPage.roundOption, { round })}
+                  {round > activeLeague.totalRounds
+                    ? isEs
+                      ? `Playoffs · Ronda ${String(round)}`
+                      : `Playoffs · Round ${String(round)}`
+                    : f(t.matchesPage.roundOption, { round })}
                   {round <= activeLeague.currentRoundNumber ? ` (${t.matchesPage.playedTag})` : ''}
                 </option>
               ))}
             </select>
+
+            {hasPlayoffMatches ? (
+              <div className="inline-flex rounded-md border border-border bg-surface-deep p-0.5 text-xs">
+                {(
+                  [
+                    ['ALL', isEs ? 'Todos' : 'All'],
+                    ['REGULAR', isEs ? 'Liga' : 'Regular'],
+                    ['PLAYOFFS', 'Playoffs'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setStageFilter(val);
+                    }}
+                    className={
+                      stageFilter === val
+                        ? 'cursor-pointer rounded bg-primary px-2 py-1 font-semibold text-primary-foreground'
+                        : 'cursor-pointer rounded px-2 py-1 font-medium text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
             <Button
               variant={onlyMyTeam ? 'primary' : 'outline'}
@@ -344,7 +386,7 @@ export function MatchesPage() {
                                   onSort={(key) => {
                                     setBoxSort((prev) => cycleThreeStateSort(prev, key));
                                   }}
-                                  className="px-2 py-2"
+                                  className="sticky left-0 z-10 bg-surface-elevated px-2 py-2"
                                 />
                                 <SortableHeaderCell
                                   columnKey="teamCode"
@@ -499,7 +541,7 @@ export function MatchesPage() {
                                     }}
                                     className="cursor-pointer transition-colors hover:bg-secondary/50"
                                   >
-                                    <td className="px-2 py-1.5">
+                                    <td className="sticky left-0 z-10 bg-surface-deep px-2 py-1.5">
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium text-foreground">
                                           {ps.playerName}

@@ -257,6 +257,32 @@ export function TeamsPage() {
                   </p>
                 </div>
               </div>
+
+              <div className="grid w-full grid-cols-5 gap-1.5 border-t border-border/60 pt-3">
+                {(['PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos) => {
+                  const posPlayers = rawRoster.filter((p) => p.position === pos);
+                  const healthyCount = posPlayers.filter((p) => p.status === 'HEALTHY').length;
+                  const avgOvr =
+                    posPlayers.length > 0
+                      ? Math.round(
+                          posPlayers.reduce((sum, p) => sum + p.overallRating, 0) /
+                            posPlayers.length,
+                        )
+                      : 0;
+                  return (
+                    <div
+                      key={pos}
+                      className="rounded-md border border-border/70 bg-surface-deep/70 px-2 py-1.5 text-center"
+                    >
+                      <p className="font-display text-xs font-bold text-primary">{pos}</p>
+                      <p className="text-[11px] font-semibold text-foreground tabular-nums">
+                        {healthyCount}/{posPlayers.length}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground tabular-nums">OVR {avgOvr}</p>
+                    </div>
+                  );
+                })}
+              </div>
             </CardContent>
           </Card>
 
@@ -288,17 +314,50 @@ export function TeamsPage() {
                   </Button>
                 </div>
               </CardHeader>
+              {!trainingOpen && activeTrainingCount > 0 ? (
+                <CardContent className="flex flex-wrap gap-1.5 pt-0 pb-3">
+                  {rawRoster
+                    .filter((p) => p.trainingFocus !== null)
+                    .map((p) => {
+                      const focusOpt = TRAINING_OPTIONS.find((o) => o.value === p.trainingFocus);
+                      return (
+                        <Badge key={p.id} variant="outline" className="text-[11px]">
+                          {p.name} ({p.position}) ·{' '}
+                          {focusOpt
+                            ? isEs
+                              ? focusOpt.labelEs
+                              : focusOpt.labelEn
+                            : p.trainingFocus}
+                        </Badge>
+                      );
+                    })}
+                </CardContent>
+              ) : null}
               {trainingOpen ? (
-                <CardContent className="space-y-2 pt-0">
+                <CardContent className="space-y-2.5 pt-0">
                   <p className="text-xs text-muted-foreground">
                     {isEs
-                      ? `Asigna hasta ${String(maxTrainingSlots)} jugadores a un foco específico para mejorar sus atributos a lo largo de la temporada y la pretemporada.`
+                      ? `Asigna hasta ${String(maxTrainingSlots)} jugadores a un foco específico para potenciar su atributo objetivo cada evaluación y pretemporada.`
                       : `Assign up to ${String(maxTrainingSlots)} players to a targeted training focus for mid-season and offseason attribute growth.`}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {rawRoster.map((p) => {
                       const hasFocus = p.trainingFocus !== null;
                       const limitReached = !hasFocus && activeTrainingCount >= maxTrainingSlots;
+                      const focusStat =
+                        p.trainingFocus === 'OFFENSE'
+                          ? p.offense
+                          : p.trainingFocus === 'DEFENSE'
+                            ? p.defense
+                            : p.trainingFocus === 'PLAYMAKING'
+                              ? p.playmaking
+                              : p.trainingFocus === 'REBOUNDING'
+                                ? p.rebounding
+                                : p.trainingFocus === 'ATHLETICISM'
+                                  ? p.athleticism
+                                  : p.trainingFocus === 'IQ'
+                                    ? p.iq
+                                    : null;
                       return (
                         <div
                           key={p.id}
@@ -308,6 +367,7 @@ export function TeamsPage() {
                             <p className="truncate font-semibold text-foreground">{p.name}</p>
                             <p className="text-[10px] text-muted-foreground">
                               {p.position} · {p.age} {t.common.yearsOld} · OVR {p.overallRating}
+                              {focusStat !== null ? ` · Focus ${String(focusStat)} → +` : ''}
                             </p>
                           </div>
                           <select
@@ -321,7 +381,7 @@ export function TeamsPage() {
                                 trainingFocus: nextFocus,
                               });
                             }}
-                            className="rounded border border-border bg-card px-2 py-1 text-[11px] text-foreground disabled:opacity-50"
+                            className="min-h-[38px] rounded border border-border bg-card px-2.5 py-1 text-xs text-foreground disabled:opacity-50"
                           >
                             <option value="">{isEs ? 'Sin foco' : 'None'}</option>
                             {TRAINING_OPTIONS.map((opt) => (

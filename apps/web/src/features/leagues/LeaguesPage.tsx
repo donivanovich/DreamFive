@@ -569,6 +569,46 @@ export function LeaguesPage() {
               </div>
             )}
 
+            {activeLeagueDetailQuery.data ? (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/70 bg-surface-deep/50 px-3 py-2 text-[11px]">
+                <Badge
+                  variant={
+                    activeLeagueDetailQuery.data.rules.playoffsEnabled ? 'primary' : 'outline'
+                  }
+                >
+                  {activeLeagueDetailQuery.data.rules.playoffsEnabled
+                    ? isEs
+                      ? 'Playoffs Top-8: ON'
+                      : 'Top-8 Playoffs: ON'
+                    : isEs
+                      ? 'Playoffs: OFF'
+                      : 'Playoffs: OFF'}
+                </Badge>
+                <Badge
+                  variant={activeLeagueDetailQuery.data.rules.waiversEnabled ? 'info' : 'outline'}
+                >
+                  {isEs ? 'Agentes libres' : 'Waivers'}:{' '}
+                  {activeLeagueDetailQuery.data.rules.waiversEnabled ? 'ON' : 'OFF'}
+                </Badge>
+                <Badge
+                  variant={
+                    activeLeagueDetailQuery.data.rules.autoSubEnabled ? 'success' : 'outline'
+                  }
+                >
+                  {isEs ? 'Auto-sub' : 'Auto-sub'}:{' '}
+                  {activeLeagueDetailQuery.data.rules.autoSubEnabled ? 'ON' : 'OFF'}
+                </Badge>
+                <Badge variant="outline">
+                  {isEs ? 'Entrenos' : 'Training'}:{' '}
+                  {activeLeagueDetailQuery.data.rules.maxTrainingSlots}
+                </Badge>
+                <Badge variant="outline">
+                  {isEs ? 'Mín. traspaso' : 'Min trade'}:{' '}
+                  {activeLeagueDetailQuery.data.rules.minTradeValuePercent}%
+                </Badge>
+              </div>
+            ) : null}
+
             {rulesOpen && activeLeagueDetailQuery.data ? (
               <div className="space-y-3 rounded-lg border border-border bg-surface-deep/70 p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
