@@ -3,19 +3,19 @@ import { expect, test } from '@playwright/test';
 const USER_ROUTES = [
   {
     path: '/',
-    heading: /Dashboard · |Panel · |You are not part|Todavía no participas/i,
+    heading: /Dashboard · |Panel · |You are not part|No participas en ninguna liga/i,
   },
-  { path: '/leagues', heading: /Private Leagues|Mis ligas privadas/i },
-  { path: '/teams', heading: /Franchises & Squads|Franquicias y plantillas/i },
+  { path: '/leagues', heading: /Private Leagues|Mis ligas/i },
+  { path: '/teams', heading: /Franchises & Squads|Equipos y plantillas/i },
   { path: '/lineup', heading: /Starting Five Lineup|Alineación titular/i },
-  { path: '/players', heading: /Player Explorer|Explorador de jugadores/i },
-  { path: '/market', heading: /League Dynamic Market|Mercado dinámico/i },
-  { path: '/transfers', heading: /Transfer & Trade Desk|Mesa de traspasos y fichajes/i },
+  { path: '/players', heading: /Player Explorer|Jugadores/i },
+  { path: '/market', heading: /League Dynamic Market|Mercado/i },
+  { path: '/transfers', heading: /Transfer & Trade Desk|Traspasos/i },
   { path: '/rankings', heading: /Standings · |Standings|Clasificación · |Clasificación/i },
-  { path: '/matches', heading: /Match Center/i },
-  { path: '/mail', heading: /League Mail|Mail de Liga/i },
+  { path: '/matches', heading: /Match Center|Partidos/i },
+  { path: '/mail', heading: /League Mail|Correo de la liga/i },
   { path: '/profile', heading: /Manager Profile|Perfil/i },
-  { path: '/settings', heading: /Panel Settings|Ajustes del panel/i },
+  { path: '/settings', heading: /Panel Settings|Ajustes/i },
 ];
 
 test.describe('DreamFive UI smoke', () => {

@@ -48,9 +48,7 @@ test.describe('DreamFive Full Stack E2E', () => {
 
     // Normalize panel preferences to Dark + Orange + English before running English assertions
     await page.locator('a[href="/settings"]').first().click();
-    await expect(
-      page.getByRole('heading', { name: /Panel Settings|Ajustes del panel/i }),
-    ).toBeVisible({
+    await expect(page.getByRole('heading', { name: /Panel Settings|Ajustes/i })).toBeVisible({
       timeout: 15_000,
     });
     await page.getByRole('button', { name: /Dark|Oscuro/i }).click();
@@ -139,7 +137,7 @@ test.describe('DreamFive Full Stack E2E', () => {
 
     await page.getByRole('button', { name: 'Spanish' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-    await expect(page.getByRole('heading', { name: /Ajustes del panel/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /^Ajustes$/i })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -290,9 +288,7 @@ test.describe('DreamFive Full Stack E2E', () => {
 
     // Ensure admin session is in English for predictable UI heading assertions
     await page.locator('a[href="/settings"]').first().click();
-    await expect(
-      page.getByRole('heading', { name: /Panel Settings|Ajustes del panel/i }),
-    ).toBeVisible({
+    await expect(page.getByRole('heading', { name: /Panel Settings|Ajustes/i })).toBeVisible({
       timeout: 10_000,
     });
     await page.getByRole('button', { name: /English|Inglés/i }).click();
