@@ -1015,8 +1015,7 @@ async function finalizeRoundCompletionInTx(
     data: { isLocked: true },
   });
 
-  if (roundNumber < season.totalRounds) {
-    const nextRound = roundNumber + 1;
+  const copyLineupsToNextRoundInTx = async (targetNextRound: number) => {
     const currentLineups = await tx.lineup.findMany({
       where: {
         leagueId,
@@ -1031,7 +1030,7 @@ async function finalizeRoundCompletionInTx(
             leagueId,
             seasonId: season.id,
             leagueTeamId: l.leagueTeamId,
-            roundNumber: nextRound,
+            roundNumber: targetNextRound,
           },
         },
       });
@@ -1041,7 +1040,7 @@ async function finalizeRoundCompletionInTx(
             leagueId,
             seasonId: season.id,
             leagueTeamId: l.leagueTeamId,
-            roundNumber: nextRound,
+            roundNumber: targetNextRound,
             pgPlayerId: l.pgPlayerId,
             sgPlayerId: l.sgPlayerId,
             sfPlayerId: l.sfPlayerId,
@@ -1057,6 +1056,10 @@ async function finalizeRoundCompletionInTx(
         });
       }
     }
+  };
+
+  if (roundNumber < season.totalRounds) {
+    await copyLineupsToNextRoundInTx(roundNumber + 1);
   }
 
   if (runPostRoundEconomy) {
@@ -1093,6 +1096,9 @@ async function finalizeRoundCompletionInTx(
         totalRounds: season.totalRounds,
         ...(params.latestClockAt ? { latestClockAt: params.latestClockAt } : {}),
       });
+      if (poProgress.playoffsProgressed) {
+        await copyLineupsToNextRoundInTx(roundNumber + 1);
+      }
       if (poProgress.seasonCompleted) {
         seasonCompleted = true;
         await ageActivePlayersIfNeededInTx(tx, {

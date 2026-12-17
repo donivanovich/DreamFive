@@ -599,7 +599,8 @@ describeIfDb(
         data: { age: 39 },
       });
 
-      // Simulamos la jornada 58 (marcando las anteriores FINAL para cerrar la temporada) y comprobamos +1 de edad sin doble envejecimiento en rollover
+      // Simulamos la jornada 58 (marcando las anteriores FINAL) -> siembra Playoffs (Cuartos R59 -> Semis R60 -> Final R61),
+      // otorga premios de temporada y aplica +1 único de edad al finalizar la temporada sin doble envejecimiento en rollover
       await prisma.match.updateMany({
         where: {
           leagueId: league.leagueId,
@@ -610,6 +611,47 @@ describeIfDb(
         data: { status: 'FINAL', homeScore: 100, awayScore: 95, winRewardPaid: true },
       });
       await simulateRoundForLeague(prisma, { leagueId: league.leagueId, roundNumber: 58 });
+
+      const afterR58Season = await prisma.season.findUniqueOrThrow({
+        where: { id: league.seasonId },
+      });
+      expect(afterR58Season.phase).toBe('PLAYOFFS');
+      expect(
+        await prisma.match.count({
+          where: { leagueId: league.leagueId, seasonId: league.seasonId, stage: 'PLAYOFF_QF' },
+        }),
+      ).toBe(4);
+
+      await simulateRoundForLeague(prisma, { leagueId: league.leagueId, roundNumber: 59 });
+      expect(
+        await prisma.match.count({
+          where: { leagueId: league.leagueId, seasonId: league.seasonId, stage: 'PLAYOFF_SF' },
+        }),
+      ).toBe(2);
+
+      await simulateRoundForLeague(prisma, { leagueId: league.leagueId, roundNumber: 60 });
+      expect(
+        await prisma.match.count({
+          where: { leagueId: league.leagueId, seasonId: league.seasonId, stage: 'PLAYOFF_FINAL' },
+        }),
+      ).toBe(1);
+
+      const finalRoundRes = await simulateRoundForLeague(prisma, {
+        leagueId: league.leagueId,
+        roundNumber: 61,
+      });
+      expect(finalRoundRes.seasonCompleted).toBe(true);
+
+      const completedSeason = await prisma.season.findUniqueOrThrow({
+        where: { id: league.seasonId },
+      });
+      expect(completedSeason.phase).toBe('COMPLETED');
+      expect(completedSeason.championTeamId).not.toBeNull();
+      expect(
+        await prisma.seasonAward.count({
+          where: { leagueId: league.leagueId, seasonId: league.seasonId },
+        }),
+      ).toBeGreaterThanOrEqual(4);
 
       const sampleOtherPlayer = await prisma.playerInstance.findFirstOrThrow({
         where: { leagueId: league.leagueId, id: { not: veteran.id }, isRetired: false },
